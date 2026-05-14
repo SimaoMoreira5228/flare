@@ -1,6 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use anyhow::Result;
+use miette::Result;
 
 use crate::analyzer::AnalysisResult;
 use crate::ir::*;
@@ -14,7 +14,7 @@ pub struct OptimizedIR {
 
 pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 	let static_nodes = analysis.static_nodes.clone();
-	let signal_readers = analysis.signal_readers.clone();
+	let signal_readers = reader_map_from_graph(&analysis.dep_graph, &analysis.component.signals);
 	let mut component = analysis.component;
 
 	let hoisted_count = hoist_static_subtrees(&mut component, &static_nodes);
@@ -29,6 +29,16 @@ pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 	})
 }
 
+fn reader_map_from_graph(dep_graph: &DepGraph, signals: &[SignalDecl]) -> HashMap<NodeId, Vec<NodeId>> {
+	let mut map: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+	for sig in signals {
+		let readers = dep_graph.signal_readers(sig.id);
+		map.entry(sig.id)
+			.or_insert_with(|| if readers.is_empty() { Vec::new() } else { readers.clone() });
+	}
+	map
+}
+
 fn hoist_static_subtrees(component: &mut ComponentIR, static_nodes: &HashSet<NodeId>) -> u32 {
 	let mut count = 0u32;
 	for node in &mut component.nodes {
@@ -41,10 +51,7 @@ fn hoist_static_subtrees(component: &mut ComponentIR, static_nodes: &HashSet<Nod
 	count
 }
 
-fn eliminate_dead_signals(
-	component: &mut ComponentIR,
-	signal_readers: &std::collections::HashMap<NodeId, Vec<NodeId>>,
-) -> u32 {
+fn eliminate_dead_signals(component: &mut ComponentIR, signal_readers: &HashMap<NodeId, Vec<NodeId>>) -> u32 {
 	let before = component.signals.len();
 	component
 		.signals

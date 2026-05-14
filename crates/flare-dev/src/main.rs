@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, Write};
 
-fn main() -> anyhow::Result<()> {
+fn main() -> miette::Result<()> {
 	let args: Vec<String> = std::env::args().collect();
 	let is_watch = args.get(1).map(|s| s.as_str()) == Some("--watch");
 
@@ -14,31 +14,29 @@ fn main() -> anyhow::Result<()> {
 					let path = l.trim_start_matches("compile:");
 					match compile_file(path) {
 						Ok(json) => {
-							println!("{}", json);
-							io::stdout().flush()?;
+							println!("{json}");
+							let _ = io::stdout().flush();
 						}
-						Err(e) => {
-							eprintln!("flare-dev error: {}", e);
-						}
+						Err(e) => eprintln!("flare-dev error: {e:?}"),
 					}
 				}
 				Ok(_) => {}
-				Err(e) => eprintln!("flare-dev: read error: {}", e),
+				Err(e) => eprintln!("flare-dev: read error: {e}"),
 			}
 		}
 	} else {
 		let path = args
 			.get(1)
-			.ok_or_else(|| anyhow::anyhow!("Usage: flare-dev <file> [--watch]"))?;
-		let json = compile_file(path)?;
-		println!("{}", json);
+			.ok_or_else(|| miette::miette!("Usage: flare-dev <file> [--watch]"))?;
+		let json = compile_file(path).map_err(|e| miette::miette!("{e}"))?;
+		println!("{json}");
 	}
 
 	Ok(())
 }
 
-fn compile_file(path: &str) -> anyhow::Result<String> {
-	let source = std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("Failed to read {}: {}", path, e))?;
+fn compile_file(path: &str) -> Result<String, miette::Report> {
+	let source = std::fs::read_to_string(path).map_err(|e| miette::miette!("Failed to read {path}: {e}"))?;
 
 	let source_file = if path.ends_with(".fl") {
 		flare_compiler::parser::SourceFile::Fl(source)
@@ -46,6 +44,6 @@ fn compile_file(path: &str) -> anyhow::Result<String> {
 		flare_compiler::parser::SourceFile::Jsx(source)
 	};
 
-	let output = flare_compiler::compile(source_file)?;
-	Ok(serde_json::to_string(&output)?)
+	let output = flare_compiler::compile(source_file).map_err(|e| miette::miette!("{e}"))?;
+	serde_json::to_string(&output).map_err(|e| miette::miette!("JSON error: {e}"))
 }

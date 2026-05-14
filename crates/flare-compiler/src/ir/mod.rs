@@ -1,3 +1,4 @@
+use petgraph::stable_graph::{NodeIndex, StableDiGraph};
 use serde::{Deserialize, Serialize};
 
 pub type NodeId = u32;
@@ -158,7 +159,108 @@ pub enum ClientDirective {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DependencyGraph {
-	pub signal_readers: Vec<(NodeId, Vec<NodeId>)>,
-	pub derived_readers: Vec<(NodeId, Vec<NodeId>)>,
+pub struct DepEdge {
+	pub reader_node: NodeId,
+	pub weight: DepEdgeKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum DepEdgeKind {
+	SignalRead,
+	DerivedRead,
+	EffectTrigger,
+	AttrBinding,
+	EventBinding,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum DepNode {
+	Signal(NodeId),
+	Derived(NodeId),
+	Effect(NodeId),
+	IRNode(NodeId),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DepGraph(StableDiGraph<DepNode, DepEdge>);
+
+impl DepGraph {
+	pub fn new() -> Self {
+		Self(StableDiGraph::new())
+	}
+
+	pub fn add_node(&mut self, node: DepNode) -> NodeIndex {
+		self.0.add_node(node)
+	}
+
+	pub fn add_edge(&mut self, from: NodeIndex, to: NodeIndex, edge: DepEdge) {
+		self.0.add_edge(from, to, edge);
+	}
+
+	pub fn node_indices(&self) -> impl Iterator<Item = NodeIndex> + '_ {
+		self.0.node_indices()
+	}
+
+	pub fn neighbors_directed(&self, start: NodeIndex, dir: petgraph::Direction) -> impl Iterator<Item = NodeIndex> + '_ {
+		self.0.neighbors_directed(start, dir)
+	}
+
+	pub fn get_node(&self, idx: NodeIndex) -> Option<&DepNode> {
+		self.0.node_weight(idx)
+	}
+
+	pub fn has_cycle(&self) -> bool {
+		petgraph::algo::is_cyclic_directed(&self.0)
+	}
+
+	pub fn signal_readers(&self, signal_id: NodeId) -> Vec<NodeId> {
+		let sig_idx = match self
+			.0
+			.node_indices()
+			.find(|i| matches!(self.0[*i], DepNode::Signal(id) if id == signal_id))
+		{
+			Some(idx) => idx,
+			None => return vec![],
+		};
+		self.0
+			.neighbors_directed(sig_idx, petgraph::Direction::Outgoing)
+			.filter_map(|n| match self.0[n] {
+				DepNode::IRNode(id) => Some(id),
+				_ => None,
+			})
+			.collect()
+	}
+
+	pub fn topological_order(&self) -> Option<Vec<NodeIndex>> {
+		petgraph::algo::toposort(&self.0, None).ok()
+	}
+}
+
+impl Default for DepGraph {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+pub fn node_id(node: &IRNode) -> NodeId {
+	match node {
+		IRNode::Element(n) => n.id,
+		IRNode::Text(n) => n.id,
+		IRNode::ReactiveText(n) => n.id,
+		IRNode::Component(n) => n.id,
+		IRNode::Slot(n) => n.id,
+		IRNode::BlockIf(n) => n.id,
+		IRNode::BlockEach(n) => n.id,
+		IRNode::Fragment(n) => n.id,
+	}
+}
+
+pub fn is_node_static(node: &IRNode) -> bool {
+	match node {
+		IRNode::Text(_) => true,
+		IRNode::Element(n) => n.is_static,
+		IRNode::Fragment(_) | IRNode::ReactiveText(_) => false,
+		IRNode::Component(_) | IRNode::BlockIf(_) => false,
+		IRNode::BlockEach(_) | IRNode::Slot(_) => false,
+	}
 }

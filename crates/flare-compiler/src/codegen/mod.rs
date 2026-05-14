@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use anyhow::Result;
+use miette::Result;
 
 use crate::ir::*;
 use crate::optimizer::OptimizedIR;
@@ -41,24 +41,20 @@ pub fn codegen(opt: OptimizedIR) -> Result<CodegenOutput> {
 	}
 
 	let export_name = component.exports.first().map(|_| "default").unwrap_or("Component");
-
 	js.push_str(&format!("export function {}() {{\n", export_name));
 
 	for sig in &component.signals {
 		let init_val = sig.initial_value.clone().unwrap_or_else(|| "undefined".to_string());
 		js.push_str(&format!("  const {} = signal({});\n", sig.name, init_val));
 	}
-
 	for d in &component.derived {
 		js.push_str(&format!("  const {} = derived(() => {{}});\n", d.name));
 	}
-
 	for e in &component.effects {
 		js.push_str(&format!("  effect(() => {{ /* effect_{} body */ }});\n", e.id));
 	}
 
 	js.push('\n');
-
 	js.push_str("  return [\n");
 	for node in &component.nodes {
 		let nid = get_node_id(node);
@@ -69,14 +65,12 @@ pub fn codegen(opt: OptimizedIR) -> Result<CodegenOutput> {
 	js.push_str("  ];\n");
 	js.push_str("}\n");
 
-	let dts = if component.signals.is_empty() && component.derived.is_empty() {
-		None
-	} else {
-		Some(format!(
+	let dts = (!component.signals.is_empty() || !component.derived.is_empty()).then(|| {
+		format!(
 			"// Flare component types: {}\nexport function {}(): any;\n",
 			component.id, export_name
-		))
-	};
+		)
+	});
 
 	let css = component
 		.styles
@@ -91,42 +85,23 @@ pub fn codegen(opt: OptimizedIR) -> Result<CodegenOutput> {
 }
 
 fn collect_child_ids(node: &IRNode, ids: &mut HashSet<NodeId>) {
-	match node {
-		IRNode::Element(el) => {
-			for c in &el.children {
-				ids.insert(*c);
-			}
-		}
-		IRNode::Component(c) => {
-			for c in &c.children {
-				ids.insert(*c);
-			}
-		}
-		IRNode::Fragment(f) => {
-			for c in &f.children {
-				ids.insert(*c);
-			}
-		}
-		IRNode::Slot(s) => {
-			for c in &s.fallback {
-				ids.insert(*c);
-			}
-		}
+	let children: &[NodeId] = match node {
+		IRNode::Element(el) => &el.children,
+		IRNode::Component(c) => &c.children,
+		IRNode::Fragment(f) => &f.children,
+		IRNode::Slot(s) => &s.fallback,
 		IRNode::BlockIf(b) => {
-			for c in &b.consequent {
-				ids.insert(*c);
-			}
-			for c in &b.alternate {
-				ids.insert(*c);
-			}
+			ids.extend(&b.consequent);
+			ids.extend(&b.alternate);
+			return;
 		}
 		IRNode::BlockEach(e) => {
-			for c in &e.body {
-				ids.insert(*c);
-			}
+			ids.extend(&e.body);
+			return;
 		}
-		_ => {}
-	}
+		_ => return,
+	};
+	ids.extend(children);
 }
 
 fn get_node_id(node: &IRNode) -> NodeId {
@@ -145,9 +120,7 @@ fn get_node_id(node: &IRNode) -> NodeId {
 fn emit_node(node: &IRNode, all_nodes: &[IRNode], js: &mut String, indent: usize) {
 	let pad = " ".repeat(indent);
 	match node {
-		IRNode::Text(text) => {
-			js.push_str(&format!("{}{:?},\n", pad, text.value));
-		}
+		IRNode::Text(text) => js.push_str(&format!("{}{:?},\n", pad, text.value)),
 		IRNode::ReactiveText(rt) => {
 			js.push_str(&format!("{}() => {{}} /* reactive: {} */,\n", pad, rt.expression));
 		}
