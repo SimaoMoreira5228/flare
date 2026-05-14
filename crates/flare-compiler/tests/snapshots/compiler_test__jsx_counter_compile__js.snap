@@ -6,7 +6,7 @@ expression: "&output.js_code"
 import { signal, derived, effect, h, hydrate } from '@flare/runtime';
 
 
-export function default() {
+export default function () {
   const count = signal(undefined);
   const doubled = derived(() => {});
 
@@ -26,7 +26,6 @@ export function default() {
       h('button', { onClick: () => count.set(count() + 1) }, [
         "+1",
       ]),
-      ");\n}",
     ]),
   ];
 }

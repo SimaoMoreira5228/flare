@@ -101,19 +101,7 @@ impl Parser<'_> {
 		let mut child_ids = Vec::new();
 		self.parse_jsx_children(lowerer, &mut child_ids, false)?;
 
-		self.skip_ws();
-		if self.peek() == Some('<') && self.peek_nth(1) == Some('/') {
-			self.advance();
-			self.advance();
-			if self.peek_nth(0) == Some('>') {
-				self.advance();
-			} else {
-				while self.peek().is_some() && self.peek() != Some('>') {
-					self.advance();
-				}
-				self.advance();
-			}
-		}
+		// FIXME: closing tag already consumed by parse_jsx_children — do not re-consume
 
 		let id = lowerer.next_id();
 		self.push_node(

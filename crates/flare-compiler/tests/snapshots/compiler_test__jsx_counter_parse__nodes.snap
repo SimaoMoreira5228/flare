@@ -5,5 +5,5 @@ expression: node_counts(&ir)
 {
   "element": 5,
   "reactive_text": 2,
-  "text": 5
+  "text": 4
 }

@@ -1,0 +1,13 @@
+{
+  "name": "@flare/server",
+  "version": "0.3.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@flare/runtime": "workspace:*"
+  }
+}

@@ -41,7 +41,11 @@ pub fn codegen(opt: OptimizedIR) -> Result<CodegenOutput> {
 	}
 
 	let export_name = component.exports.first().map(|_| "default").unwrap_or("Component");
-	js.push_str(&format!("export function {}() {{\n", export_name));
+	if export_name == "default" {
+		js.push_str("export default function () {\n");
+	} else {
+		js.push_str(&format!("export function {}() {{\n", export_name));
+	}
 
 	for sig in &component.signals {
 		let init_val = sig.initial_value.clone().unwrap_or_else(|| "undefined".to_string());

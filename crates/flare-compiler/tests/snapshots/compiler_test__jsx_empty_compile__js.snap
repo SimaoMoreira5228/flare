@@ -7,7 +7,7 @@ import { signal, derived, effect, h, hydrate } from '@flare/runtime';
 
 const __static_1 = h('div', {});
 
-export function default() {
+export default function () {
 
   return [
     __static_1,
