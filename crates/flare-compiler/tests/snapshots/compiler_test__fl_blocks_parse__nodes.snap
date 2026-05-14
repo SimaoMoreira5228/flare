@@ -1,0 +1,11 @@
+---
+source: crates/flare-compiler/tests/compiler_test.rs
+expression: node_counts(&ir)
+---
+{
+  "block_each": 1,
+  "block_if": 1,
+  "element": 4,
+  "reactive_text": 1,
+  "text": 3
+}

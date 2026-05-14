@@ -1,4 +1,6 @@
+pub mod fl;
 pub mod jsx;
+pub mod lex;
 
 use miette::Result;
 
@@ -12,6 +14,6 @@ pub enum SourceFile {
 pub fn parse(source: SourceFile) -> Result<ComponentIR> {
 	match source {
 		SourceFile::Jsx(input) => jsx::parse_jsx(&input),
-		SourceFile::Fl(_) => miette::bail!(".fl parser not yet implemented (v0.2 target)"),
+		SourceFile::Fl(input) => fl::parse_fl(&input),
 	}
 }

@@ -1,0 +1,12 @@
+---
+source: crates/flare-compiler/tests/compiler_test.rs
+expression: "&ir.derived"
+---
+[
+  {
+    "id": 2,
+    "name": "doubled",
+    "dependencies": [],
+    "body": ""
+  }
+]

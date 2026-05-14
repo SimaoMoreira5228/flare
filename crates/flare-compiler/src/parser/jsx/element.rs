@@ -13,6 +13,7 @@ impl Parser<'_> {
 		if self.peek_nth(1) == Some('>') {
 			self.advance();
 			self.advance();
+
 			let fid = lowerer.next_id();
 			let mut child_ids = Vec::new();
 			self.parse_jsx_children(lowerer, &mut child_ids, true)?;
@@ -33,10 +34,22 @@ impl Parser<'_> {
 	) -> Result<()> {
 		self.expect_char('<')?;
 		self.skip_ws();
-		let tag = self.read_jsx_tag_name();
-		let is_component = tag.chars().next().map_or(false, |c| c.is_uppercase());
 
-		self.skip_ws();
+		let tag = self.read_jsx_tag_name();
+
+		let tag = if self.peek() == Some('.') {
+			let mut full = tag;
+			while self.peek() == Some('.') {
+				self.advance();
+				full.push('.');
+				full.push_str(&self.read_jsx_tag_name());
+			}
+			full
+		} else {
+			tag
+		};
+
+		let is_component = tag.chars().next().map_or(false, |c| c.is_uppercase());
 		let mut attrs = Vec::new();
 		let mut props = Vec::new();
 		let mut client_directive = None;
@@ -46,25 +59,13 @@ impl Parser<'_> {
 			match self.peek() {
 				Some('/') => {
 					self.advance();
+
+					if self.peek() == Some('=') {
+						self.advance();
+					}
 					self.expect_char('>')?;
 					let id = lowerer.next_id();
-					if is_component {
-						lowerer.nodes.push(IRNode::Component(ComponentNode {
-							id,
-							name: tag,
-							props,
-							children: Vec::new(),
-							client_directive,
-						}));
-					} else {
-						lowerer.nodes.push(IRNode::Element(ElementNode {
-							id,
-							tag,
-							attrs,
-							children: Vec::new(),
-							is_static: true,
-						}));
-					}
+					self.push_node(lowerer, id, tag, is_component, attrs, props, client_directive, true, &[]);
 					if let Some(children) = parent_children {
 						children.push(id);
 					}
@@ -76,54 +77,98 @@ impl Parser<'_> {
 				}
 				Some('{') => {
 					self.advance();
-					let mut depth = 1i32;
-					while self.pos < self.chars.len() && depth > 0 {
-						match self.chars[self.pos] {
-							'{' => depth += 1,
-							'}' => depth -= 1,
-							_ => {}
+					if self.peek() == Some('.') && self.peek_nth(1) == Some('.') && self.peek_nth(2) == Some('.') {
+						self.advance();
+						self.advance();
+						self.advance();
+						while self.peek().is_some() && self.peek() != Some('}') {
+							self.advance();
 						}
-						self.pos += 1;
+						if self.peek() == Some('}') {
+							self.advance();
+						}
+					} else {
+						miette::bail!("Unexpected {{ in JSX attrs (did you mean {{...spread}}?)");
 					}
 				}
 				Some(c) if c.is_alphanumeric() || c == '_' || c == '$' => {
 					self.parse_jsx_attr(&mut attrs, &mut props, &mut client_directive, is_component);
 				}
-				_ => {
-					miette::bail!("Unexpected character in JSX attrs: {:?}", self.peek());
-				}
+				_ => miette::bail!("Unexpected char in JSX attrs: {:?}", self.peek()),
 			}
 		}
 
 		let mut child_ids = Vec::new();
 		self.parse_jsx_children(lowerer, &mut child_ids, false)?;
 
-		let id = lowerer.next_id();
-		if is_component {
-			lowerer.nodes.push(IRNode::Component(ComponentNode {
-				id,
-				name: tag,
-				props,
-				children: child_ids,
-				client_directive,
-			}));
-		} else {
-			let is_static = attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)))
-				&& child_ids
-					.iter()
-					.all(|cid| lowerer.nodes.iter().any(|n| matches!(n, IRNode::Text(t) if t.id == *cid)));
-			lowerer.nodes.push(IRNode::Element(ElementNode {
-				id,
-				tag,
-				attrs,
-				children: child_ids,
-				is_static,
-			}));
+		self.skip_ws();
+		if self.peek() == Some('<') && self.peek_nth(1) == Some('/') {
+			self.advance();
+			self.advance();
+			if self.peek_nth(0) == Some('>') {
+				self.advance();
+			} else {
+				while self.peek().is_some() && self.peek() != Some('>') {
+					self.advance();
+				}
+				self.advance();
+			}
 		}
+
+		let id = lowerer.next_id();
+		self.push_node(
+			lowerer,
+			id,
+			tag,
+			is_component,
+			attrs,
+			props,
+			client_directive,
+			false,
+			&child_ids,
+		);
 		if let Some(children) = parent_children {
 			children.push(id);
 		}
 		Ok(())
+	}
+
+	fn push_node(
+		&self,
+		lowerer: &mut JsxLower,
+		id: NodeId,
+		tag: String,
+		is_component: bool,
+		attrs: Vec<Attribute>,
+		props: Vec<PropAssignment>,
+		client_directive: Option<ClientDirective>,
+		self_closing: bool,
+		child_ids: &[NodeId],
+	) {
+		if is_component {
+			let children = if self_closing { Vec::new() } else { child_ids.to_vec() };
+			lowerer.nodes.push(IRNode::Component(ComponentNode {
+				id,
+				name: tag,
+				props,
+				children,
+				client_directive,
+			}));
+		} else {
+			let is_static = self_closing
+				|| (attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)))
+					&& child_ids
+						.iter()
+						.all(|cid| lowerer.nodes.iter().any(|n| matches!(n, IRNode::Text(t) if t.id == *cid))));
+			let children = if self_closing { Vec::new() } else { child_ids.to_vec() };
+			lowerer.nodes.push(IRNode::Element(ElementNode {
+				id,
+				tag,
+				attrs,
+				children,
+				is_static,
+			}));
+		}
 	}
 
 	fn parse_jsx_attr(
@@ -163,7 +208,6 @@ impl Parser<'_> {
 				});
 				return;
 			}
-
 			self.skip_ws();
 			if self.peek() == Some('=') {
 				self.advance();
@@ -248,6 +292,9 @@ impl Parser<'_> {
 				Some('<') if self.peek_nth(1) == Some('/') => {
 					self.advance();
 					self.advance();
+
+					if self.peek() == Some('=') && self.peek_nth(1) == Some('>') {}
+
 					while self.pos < self.chars.len() && self.chars[self.pos] != '>' {
 						self.pos += 1;
 					}
@@ -264,32 +311,64 @@ impl Parser<'_> {
 				}
 				Some('{') => {
 					self.advance();
-					let mut depth = 1i32;
-					let mut expr_chars = Vec::new();
-					while self.pos < self.chars.len() && depth > 0 {
-						match self.chars[self.pos] {
-							'{' => depth += 1,
-							'}' => depth -= 1,
-							_ => {}
-						}
-						if depth > 0 {
-							expr_chars.push(self.chars[self.pos]);
-							self.pos += 1;
-						}
-					}
-					if self.peek() == Some('}') {
+
+					if self.peek() == Some('.') && self.peek_nth(1) == Some('.') && self.peek_nth(2) == Some('.') {
 						self.advance();
-					}
-					let trimmed: String = expr_chars.iter().collect();
-					let trimmed = trimmed.trim().to_string();
-					if !trimmed.is_empty() {
-						let id = lowerer.next_id();
-						child_ids.push(id);
-						lowerer.nodes.push(IRNode::ReactiveText(ReactiveTextNode {
-							id,
-							expression: trimmed,
-							dependencies: Vec::new(),
-						}));
+						self.advance();
+						self.advance();
+						let mut depth = 1i32;
+						let mut expr = String::new();
+						while self.pos < self.chars.len() && depth > 0 {
+							match self.chars[self.pos] {
+								'{' => depth += 1,
+								'}' => depth -= 1,
+								_ => {}
+							}
+							if depth > 0 {
+								expr.push(self.chars[self.pos]);
+								self.pos += 1;
+							}
+						}
+						if self.peek() == Some('}') {
+							self.advance();
+						}
+
+						if !expr.trim().is_empty() {
+							let id = lowerer.next_id();
+							child_ids.push(id);
+							lowerer.nodes.push(IRNode::ReactiveText(ReactiveTextNode {
+								id,
+								expression: expr.trim().to_string(),
+								dependencies: Vec::new(),
+							}));
+						}
+					} else {
+						let mut depth = 1i32;
+						let mut expr = String::new();
+						while self.pos < self.chars.len() && depth > 0 {
+							match self.chars[self.pos] {
+								'{' => depth += 1,
+								'}' => depth -= 1,
+								_ => {}
+							}
+							if depth > 0 {
+								expr.push(self.chars[self.pos]);
+								self.pos += 1;
+							}
+						}
+						if self.peek() == Some('}') {
+							self.advance();
+						}
+						let trimmed = expr.trim().to_string();
+						if !trimmed.is_empty() {
+							let id = lowerer.next_id();
+							child_ids.push(id);
+							lowerer.nodes.push(IRNode::ReactiveText(ReactiveTextNode {
+								id,
+								expression: trimmed,
+								dependencies: Vec::new(),
+							}));
+						}
 					}
 				}
 				Some('<') => {

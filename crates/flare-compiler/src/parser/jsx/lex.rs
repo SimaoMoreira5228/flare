@@ -1,3 +1,5 @@
+use crate::parser::lex;
+
 pub struct Parser<'a> {
 	pub chars: Vec<char>,
 	pub pos: usize,
@@ -14,56 +16,31 @@ impl<'a> Parser<'a> {
 	}
 
 	pub fn peek(&self) -> Option<char> {
-		self.chars.get(self.pos).copied()
+		lex::peek(&self.chars, self.pos)
 	}
 
 	pub fn peek_nth(&self, n: usize) -> Option<char> {
-		self.chars.get(self.pos + n).copied()
+		lex::peek_nth(&self.chars, self.pos, n)
 	}
 
 	pub fn advance(&mut self) -> Option<char> {
-		let c = self.chars.get(self.pos).copied();
-		self.pos += 1;
-		c
+		lex::advance(&self.chars, &mut self.pos)
 	}
 
 	pub fn skip_ws(&mut self) {
-		while let Some(c) = self.peek() {
-			if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-				self.advance();
-			} else {
-				break;
-			}
-		}
+		lex::skip_ws(&self.chars, &mut self.pos)
 	}
 
 	pub fn expect_char(&mut self, expected: char) -> miette::Result<()> {
-		self.skip_ws();
-		match self.advance() {
-			Some(c) if c == expected => Ok(()),
-			Some(c) => miette::bail!("Expected '{}', found '{}' at pos {}", expected, c, self.pos),
-			None => miette::bail!("Expected '{}', got EOF", expected),
-		}
+		lex::expect_char(&self.chars, &mut self.pos, expected)
 	}
 
 	pub fn starts_with(&self, s: &str) -> bool {
-		let sc: Vec<char> = s.chars().collect();
-		if self.pos + sc.len() > self.chars.len() {
-			return false;
-		}
-		for (i, c) in sc.iter().enumerate() {
-			if self.chars[self.pos + i] != *c {
-				return false;
-			}
-		}
-		let next = self.pos + sc.len();
-		if next < self.chars.len() {
-			let after = self.chars[next];
-			if after.is_alphanumeric() || after == '_' || after == '$' {
-				return false;
-			}
-		}
-		true
+		lex::starts_with_word(&self.chars, self.pos, s)
+	}
+
+	pub fn read_ident(&mut self) -> String {
+		lex::read_ident(&self.chars, &mut self.pos)
 	}
 
 	pub fn skip_to_semicolon_or_brace(&mut self) {
@@ -96,20 +73,6 @@ impl<'a> Parser<'a> {
 			miette::bail!("Unmatched parenthesis");
 		}
 		Ok(())
-	}
-
-	pub fn read_ident(&mut self) -> String {
-		self.skip_ws();
-		let mut s = String::new();
-		while let Some(c) = self.peek() {
-			if c.is_alphanumeric() || c == '_' || c == '$' {
-				s.push(c);
-				self.advance();
-			} else {
-				break;
-			}
-		}
-		s
 	}
 
 	pub fn read_jsx_tag_name(&mut self) -> String {

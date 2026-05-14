@@ -6,6 +6,7 @@ pub type NodeId = u32;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentIR {
 	pub id: String,
+	pub source: String,
 	pub nodes: Vec<IRNode>,
 	pub signals: Vec<SignalDecl>,
 	pub derived: Vec<DerivedDecl>,
@@ -189,12 +190,12 @@ impl DepGraph {
 		Self(StableDiGraph::new())
 	}
 
-	pub fn add_node(&mut self, node: DepNode) -> NodeIndex {
-		self.0.add_node(node)
+	pub fn add_node(&mut self, n: DepNode) -> NodeIndex {
+		self.0.add_node(n)
 	}
 
-	pub fn add_edge(&mut self, from: NodeIndex, to: NodeIndex, edge: DepEdge) {
-		self.0.add_edge(from, to, edge);
+	pub fn add_edge(&mut self, f: NodeIndex, t: NodeIndex, e: DepEdge) {
+		self.0.add_edge(f, t, e);
 	}
 
 	pub fn node_indices(&self) -> impl Iterator<Item = NodeIndex> + '_ {
@@ -203,10 +204,6 @@ impl DepGraph {
 
 	pub fn neighbors_directed(&self, start: NodeIndex, dir: petgraph::Direction) -> impl Iterator<Item = NodeIndex> + '_ {
 		self.0.neighbors_directed(start, dir)
-	}
-
-	pub fn get_node(&self, idx: NodeIndex) -> Option<&DepNode> {
-		self.0.node_weight(idx)
 	}
 
 	pub fn has_cycle(&self) -> bool {
@@ -235,7 +232,6 @@ impl DepGraph {
 		petgraph::algo::toposort(&self.0, None).ok()
 	}
 }
-
 impl Default for DepGraph {
 	fn default() -> Self {
 		Self::new()

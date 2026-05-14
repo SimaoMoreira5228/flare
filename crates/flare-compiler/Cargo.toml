@@ -10,3 +10,7 @@ miette = { version = "7", features = ["serde", "fancy-no-backtrace"] }
 thiserror = "2"
 petgraph = { version = "0.8", features = ["serde", "serde-1", "rayon"] }
 rayon = "1"
+
+[dev-dependencies]
+insta = { version = "1", features = ["json", "yaml"] }
+

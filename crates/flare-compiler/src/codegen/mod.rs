@@ -72,10 +72,18 @@ pub fn codegen(opt: OptimizedIR) -> Result<CodegenOutput> {
 		)
 	});
 
-	let css = component
-		.styles
-		.first()
-		.map(|style| format!("/* {} */\n{}\n", style.hash, style.css));
+	let css = if component.styles.is_empty() {
+		None
+	} else {
+		Some(
+			component
+				.styles
+				.iter()
+				.map(|s| format!("/* scoped-{} */\n{}\n", s.hash, s.css))
+				.collect::<Vec<_>>()
+				.join("\n"),
+		)
+	};
 
 	Ok(CodegenOutput {
 		js_code: js,
@@ -174,6 +182,14 @@ fn emit_node(node: &IRNode, all_nodes: &[IRNode], js: &mut String, indent: usize
 			for child_id in &b.consequent {
 				if let Some(child_node) = find_node_by_id(child_id, all_nodes) {
 					emit_node(child_node, all_nodes, js, indent + 2);
+				}
+			}
+			if !b.alternate.is_empty() {
+				js.push_str(&format!("{}], /* else */ [\n", pad));
+				for child_id in &b.alternate {
+					if let Some(child_node) = find_node_by_id(child_id, all_nodes) {
+						emit_node(child_node, all_nodes, js, indent + 2);
+					}
 				}
 			}
 			js.push_str(&format!("{}],\n", pad));

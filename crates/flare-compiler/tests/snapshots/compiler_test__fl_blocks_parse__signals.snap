@@ -1,0 +1,16 @@
+---
+source: crates/flare-compiler/tests/compiler_test.rs
+expression: "&ir.signals"
+---
+[
+  {
+    "id": 1,
+    "name": "items",
+    "initial_value": null
+  },
+  {
+    "id": 2,
+    "name": "visible",
+    "initial_value": null
+  }
+]

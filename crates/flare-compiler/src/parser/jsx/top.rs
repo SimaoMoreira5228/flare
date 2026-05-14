@@ -7,7 +7,7 @@ use crate::ir::*;
 
 impl Parser<'_> {
 	pub fn parse_component(&mut self) -> Result<ComponentIR> {
-		let mut lowerer = JsxLower::new();
+		let mut lowerer = JsxLower::new(self.source);
 		while self.pos < self.chars.len() {
 			self.skip_ws();
 			if self.pos >= self.chars.len() {
