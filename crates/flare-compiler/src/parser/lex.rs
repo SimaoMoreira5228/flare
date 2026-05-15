@@ -71,3 +71,13 @@ pub fn read_ident(chars: &[char], pos: &mut usize) -> String {
 	}
 	s
 }
+
+pub fn is_likely_dynamic(val: &str) -> bool {
+	if val.contains("$signal") || val.contains("$derived") || val.contains("$effect") {
+		return true;
+	}
+
+	val.as_bytes()
+		.windows(2)
+		.any(|w| w[0].is_ascii_alphanumeric() && w[1] == b'(')
+}

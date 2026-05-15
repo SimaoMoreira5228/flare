@@ -204,6 +204,7 @@ impl Parser<'_> {
 							name: dn,
 							dependencies: Vec::new(),
 							body,
+							inline: false,
 						});
 					}
 					"$effect" | "flare_effect" => {

@@ -11,6 +11,7 @@ pub struct OptimizedIR {
 	pub dead_signals_removed: u32,
 	pub inlined_derived: u32,
 	pub collapsed_text: u32,
+	pub dead_effects_removed: u32,
 }
 
 impl OptimizedIR {
@@ -21,6 +22,7 @@ impl OptimizedIR {
 			dead_signals_removed: 0,
 			inlined_derived: 0,
 			collapsed_text: 0,
+			dead_effects_removed: 0,
 		}
 	}
 }
@@ -32,8 +34,9 @@ pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 
 	let hoisted_count = hoist_static_subtrees(&mut component, &static_nodes);
 	let dead_signals_removed = eliminate_dead_signals(&mut component, &signal_readers);
-	let inlined_derived = count_inlinable_derived(&component);
+	let inlined_derived = mark_inlinable_derived(&mut component);
 	let collapsed_text = collapse_adjacent_text(&mut component);
+	let dead_effects_removed = eliminate_dead_effects(&mut component);
 
 	Ok(OptimizedIR {
 		component,
@@ -41,7 +44,14 @@ pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 		dead_signals_removed,
 		inlined_derived,
 		collapsed_text,
+		dead_effects_removed,
 	})
+}
+
+fn eliminate_dead_effects(component: &mut ComponentIR) -> u32 {
+	let before = component.effects.len();
+	component.effects.retain(|e| !e.body.trim().is_empty());
+	(before - component.effects.len()) as u32
 }
 
 fn reader_map_from_graph(dep_graph: &DepGraph, signals: &[SignalDecl]) -> HashMap<NodeId, Vec<NodeId>> {
@@ -76,64 +86,52 @@ fn eliminate_dead_signals(component: &mut ComponentIR, signal_readers: &HashMap<
 	(before - component.signals.len()) as u32
 }
 
-fn count_inlinable_derived(component: &ComponentIR) -> u32 {
+fn mark_inlinable_derived(component: &mut ComponentIR) -> u32 {
 	if component.derived.is_empty() {
 		return 0;
 	}
-	let mut ref_counts: HashMap<NodeId, usize> = HashMap::new();
-	for d in &component.derived {
-		ref_counts.insert(d.id, 0);
+	let derived_names: HashSet<String> = component.derived.iter().map(|d| d.name.clone()).collect();
+
+	let mut ref_counts: HashMap<String, usize> = HashMap::new();
+	for name in &derived_names {
+		ref_counts.insert(name.clone(), 0);
 	}
 
 	let mut count_refs = |node: &IRNode| {
-		let expr = match node {
-			IRNode::ReactiveText(n) => Some(&n.expression),
-			IRNode::Element(n) => {
-				for attr in &n.attrs {
-					if let AttrValue::Dynamic { expression, .. } = &attr.value {
-						for d in &component.derived {
-							if expression.contains(&d.name) {
-								*ref_counts.entry(d.id).or_insert(0) += 1;
-							}
-						}
+		let exprs: Vec<&str> = match node {
+			IRNode::ReactiveText(n) => vec![&n.expression],
+			IRNode::Element(n) => n
+				.attrs
+				.iter()
+				.filter_map(|a| match &a.value {
+					AttrValue::Dynamic { expression, .. } | AttrValue::Event { handler: expression, .. } => {
+						Some(expression.as_str())
 					}
-				}
-				None
-			}
-			_ => None,
+					_ => None,
+				})
+				.collect(),
+			IRNode::BlockIf(n) => vec![&n.condition],
+			IRNode::BlockEach(n) => vec![&n.iterable],
+			_ => vec![],
 		};
-		if let Some(expr) = expr {
-			for d in &component.derived {
-				if is_signal_referenced(expr, &d.name) {
-					*ref_counts.entry(d.id).or_insert(0) += 1;
+		for expr in exprs {
+			for name in &derived_names {
+				if is_signal_referenced(expr, name) {
+					*ref_counts.entry(name.clone()).or_insert(0) += 1;
 				}
 			}
 		}
 	};
-	walk_ir_nodes(&component.root, &mut count_refs);
+	crate::ir::walk::walk_nodes(&component.root, &mut count_refs);
 
-	ref_counts.values().filter(|&&c| c == 1).count() as u32
-}
-
-fn walk_ir_nodes<F>(nodes: &[IRNode], f: &mut F)
-where
-	F: FnMut(&IRNode),
-{
-	for node in nodes {
-		f(node);
-		match node {
-			IRNode::Element(n) => walk_ir_nodes(&n.children, f),
-			IRNode::Component(n) => walk_ir_nodes(&n.children, f),
-			IRNode::Fragment(n) => walk_ir_nodes(&n.children, f),
-			IRNode::BlockIf(n) => {
-				walk_ir_nodes(&n.consequent, f);
-				walk_ir_nodes(&n.alternate, f);
-			}
-			IRNode::BlockEach(n) => walk_ir_nodes(&n.body, f),
-			IRNode::Slot(n) => walk_ir_nodes(&n.fallback, f),
-			_ => {}
+	let mut count = 0u32;
+	for d in &mut component.derived {
+		if ref_counts.get(&d.name).copied().unwrap_or(0) == 1 {
+			d.inline = true;
+			count += 1;
 		}
 	}
+	count
 }
 
 // SAFETY: matches the same token-boundary logic used in analyzer

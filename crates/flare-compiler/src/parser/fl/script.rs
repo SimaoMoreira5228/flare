@@ -98,6 +98,7 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 							name,
 							dependencies: Vec::new(),
 							body,
+							inline: false,
 						});
 					}
 					_ => {}

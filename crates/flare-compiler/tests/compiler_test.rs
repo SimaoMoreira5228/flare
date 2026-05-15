@@ -2,7 +2,7 @@ use std::path::Path;
 
 use flare_compiler::Compiler;
 use flare_compiler::codegen::{BuildTarget, CodegenOutput};
-use flare_compiler::ir::{IRNode, flatten_nodes};
+use flare_compiler::ir::{IRNode, walk};
 use flare_compiler::parser::SourceFile;
 use insta::assert_json_snapshot;
 
@@ -53,24 +53,7 @@ fn node_counts(ir: &flare_compiler::ir::ComponentIR) -> serde_json::Value {
 				_ => serde_json::Number::from(1),
 			});
 	};
-	fn walk_tree(nodes: &[IRNode], f: &mut impl FnMut(&IRNode)) {
-		for node in nodes {
-			f(node);
-			match node {
-				IRNode::Element(n) => walk_tree(&n.children, f),
-				IRNode::Component(n) => walk_tree(&n.children, f),
-				IRNode::Fragment(n) => walk_tree(&n.children, f),
-				IRNode::BlockIf(n) => {
-					walk_tree(&n.consequent, f);
-					walk_tree(&n.alternate, f);
-				}
-				IRNode::BlockEach(n) => walk_tree(&n.body, f),
-				IRNode::Slot(n) => walk_tree(&n.fallback, f),
-				_ => {}
-			}
-		}
-	}
-	walk_tree(&ir.root, &mut walk);
+	walk::walk_nodes(&ir.root, &mut walk);
 	serde_json::Value::Object(counts)
 }
 
@@ -131,7 +114,7 @@ fn fl_blocks_parse() {
 
 	let flat = {
 		let mut v = Vec::new();
-		flatten_nodes(&ir.root, &mut v);
+		walk::flatten_nodes(&ir.root, &mut v);
 		v
 	};
 	let has_block_if = flat.iter().any(|n| matches!(n, IRNode::BlockIf(_)));

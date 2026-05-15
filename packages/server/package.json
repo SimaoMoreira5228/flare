@@ -8,6 +8,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@flare/runtime": "workspace:*"
+    "@flare/runtime": "workspace:*",
+    "@flare/router": "workspace:*"
   }
 }

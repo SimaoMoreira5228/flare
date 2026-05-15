@@ -1,0 +1,137 @@
+pub(super) mod attr;
+pub(super) mod children;
+
+use miette::Result;
+
+use super::lex::Parser;
+use super::lower::JsxLower;
+use crate::ir::*;
+
+impl Parser<'_> {
+	pub fn parse_jsx_root(&mut self, lowerer: &mut JsxLower) -> Result<()> {
+		self.skip_ws();
+		if self.peek() != Some('<') {
+			return Ok(());
+		}
+		if self.peek_nth(1) == Some('>') {
+			self.advance();
+			self.advance();
+			let mut children = Vec::new();
+			self.parse_jsx_children(lowerer, &mut children, true)?;
+			let fid = lowerer.next_id();
+			lowerer.root.push(IRNode::Fragment(FragmentNode { id: fid, children }));
+		} else {
+			self.parse_jsx_element_deep(lowerer, None)?;
+		}
+		Ok(())
+	}
+
+	pub fn parse_jsx_element_deep(
+		&mut self,
+		lowerer: &mut JsxLower,
+		parent_children: Option<&mut Vec<IRNode>>,
+	) -> Result<()> {
+		self.expect_char('<')?;
+		self.skip_ws();
+		let mut tag = self.read_jsx_tag_name();
+		while self.peek() == Some('.') {
+			self.advance();
+			tag.push('.');
+			tag.push_str(&self.read_jsx_tag_name());
+		}
+		let is_component = tag.chars().next().map_or(false, |c| c.is_uppercase());
+
+		let mut attrs = Vec::new();
+		let mut props = Vec::new();
+		let mut client_directive = None;
+
+		loop {
+			self.skip_ws();
+			match self.peek() {
+				Some('/') => {
+					self.advance();
+					if self.peek() == Some('=') {
+						self.advance();
+					}
+					self.expect_char('>')?;
+					let id = lowerer.next_id();
+					let node = if is_component {
+						IRNode::Component(ComponentNode {
+							id,
+							name: tag,
+							props,
+							children: Vec::new(),
+							client_directive,
+						})
+					} else {
+						IRNode::Element(ElementNode {
+							id,
+							tag,
+							attrs,
+							children: Vec::new(),
+							is_static: true,
+						})
+					};
+					push_node(node, parent_children, lowerer);
+					return Ok(());
+				}
+				Some('>') => {
+					self.advance();
+					break;
+				}
+				Some('{') => {
+					self.advance();
+					if self.peek() == Some('.') && self.peek_nth(1) == Some('.') && self.peek_nth(2) == Some('.') {
+						self.advance();
+						self.advance();
+						self.advance();
+						while self.peek().is_some() && self.peek() != Some('}') {
+							self.advance();
+						}
+						if self.peek() == Some('}') {
+							self.advance();
+						}
+					} else {
+						miette::bail!("Unexpected {{ in JSX attrs (did you mean {{...spread}}?)");
+					}
+				}
+				Some(c) if c.is_alphanumeric() || c == '_' || c == '$' => {
+					self.parse_jsx_attr(&mut attrs, &mut props, &mut client_directive, is_component);
+				}
+				_ => miette::bail!("Unexpected char in JSX attrs: {:?}", self.peek()),
+			}
+		}
+
+		let mut children = Vec::new();
+		self.parse_jsx_children(lowerer, &mut children, false)?;
+
+		let id = lowerer.next_id();
+		let is_static = children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
+		let node = if is_component {
+			IRNode::Component(ComponentNode {
+				id,
+				name: tag,
+				props,
+				children,
+				client_directive,
+			})
+		} else {
+			IRNode::Element(ElementNode {
+				id,
+				tag,
+				attrs,
+				children,
+				is_static,
+			})
+		};
+		push_node(node, parent_children, lowerer);
+		Ok(())
+	}
+}
+
+fn push_node(node: IRNode, parent_children: Option<&mut Vec<IRNode>>, lowerer: &mut JsxLower) {
+	match parent_children {
+		Some(children) => children.push(node),
+		None => lowerer.root.push(node),
+	}
+}

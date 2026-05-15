@@ -58,7 +58,7 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 		}
 	};
 
-	walk_tree(&component.root, &mut walk);
+	crate::ir::walk::walk_nodes(&component.root, &mut walk);
 
 	for d in &component.derived {
 		if let Some(&d_idx) = node_to_graph.get(&d.id) {
@@ -105,27 +105,6 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 		dep_graph,
 		static_nodes,
 	})
-}
-
-fn walk_tree<F>(nodes: &[IRNode], f: &mut F)
-where
-	F: FnMut(&IRNode),
-{
-	for node in nodes {
-		f(node);
-		match node {
-			IRNode::Element(n) => walk_tree(&n.children, f),
-			IRNode::Component(n) => walk_tree(&n.children, f),
-			IRNode::Fragment(n) => walk_tree(&n.children, f),
-			IRNode::BlockIf(n) => {
-				walk_tree(&n.consequent, f);
-				walk_tree(&n.alternate, f);
-			}
-			IRNode::BlockEach(n) => walk_tree(&n.body, f),
-			IRNode::Slot(n) => walk_tree(&n.fallback, f),
-			_ => {}
-		}
-	}
 }
 
 fn resolve_node_dependencies(node: &IRNode, signal_names: &HashMap<String, NodeId>) -> Vec<NodeId> {

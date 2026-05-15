@@ -1,0 +1,181 @@
+use super::super::FlParser;
+use crate::ir::*;
+use crate::parser::lex;
+
+pub(super) fn parse_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<(), miette::Report> {
+	parser.advance();
+	parser.advance();
+	let kind = parser.read_ident();
+	match kind.as_str() {
+		"if" => parse_if_block(parser, parent_children),
+		"each" => parse_each_block(parser, parent_children),
+		_ => Err(miette::miette!("Unknown block type: {kind}")),
+	}
+}
+
+fn parse_if_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<(), miette::Report> {
+	parser.skip_ws();
+	let mut condition = String::new();
+	while parser.peek().is_some() && parser.peek() != Some('}') {
+		condition.push(parser.advance().unwrap());
+	}
+	parser.expect_char('}')?;
+	let mut consequent = Vec::new();
+	super::element::parse_children(parser, &mut consequent)?;
+	let mut alternate = Vec::new();
+	parser.skip_ws();
+	if parser.peek() == Some('{') && parser.peek_nth(1) == Some(':') {
+		parser.advance();
+		parser.advance();
+		parser.read_ident();
+		parser.expect_char('}')?;
+		super::element::parse_children(parser, &mut alternate)?;
+	}
+	parser.skip_ws();
+	if parser.starts_with("{/if}") {
+		for _ in 0..5 {
+			parser.advance();
+		}
+	}
+	let id = parser.lowerer.next_id();
+	super::push_node(
+		parser,
+		parent_children,
+		IRNode::BlockIf(BlockIf {
+			id,
+			condition: condition.trim().to_string(),
+			dependencies: Vec::new(),
+			consequent,
+			alternate,
+		}),
+	);
+	Ok(())
+}
+
+fn parse_each_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<(), miette::Report> {
+	let mut iterable = String::new();
+	while parser.peek().is_some() && parser.peek() != Some('}') && !parser.starts_with("as ") {
+		iterable.push(parser.advance().unwrap());
+	}
+	parser.skip_ws();
+	let _ = parser.read_ident();
+	let item_name = parser.read_ident();
+	let mut index_name = None;
+	parser.skip_ws();
+	if parser.peek() == Some(',') {
+		parser.advance();
+		index_name = Some(parser.read_ident());
+	}
+	parser.expect_char('}')?;
+	let mut body = Vec::new();
+	super::element::parse_children(parser, &mut body)?;
+	parser.skip_ws();
+	if parser.starts_with("{/each}") {
+		for _ in 0..7 {
+			parser.advance();
+		}
+	}
+	let id = parser.lowerer.next_id();
+	super::push_node(
+		parser,
+		parent_children,
+		IRNode::BlockEach(BlockEach {
+			id,
+			iterable: iterable.trim().to_string(),
+			item_name,
+			index_name,
+			dependencies: Vec::new(),
+			body,
+		}),
+	);
+	Ok(())
+}
+
+pub(super) fn parse_attr_or_directive(
+	parser: &mut FlParser,
+	attrs: &mut Vec<Attribute>,
+	props: &mut Vec<PropAssignment>,
+	client_directive: &mut Option<ClientDirective>,
+	is_component: bool,
+) {
+	let name = parser.read_ident();
+	if parser.peek() == Some(':') {
+		parser.advance();
+		let directive = parser.read_ident();
+		if name == "client" {
+			*client_directive = match directive.as_str() {
+				"load" => Some(ClientDirective::Load),
+				"visible" => Some(ClientDirective::Visible),
+				"idle" => Some(ClientDirective::Idle),
+				_ => None,
+			};
+			return;
+		}
+		if name == "on" {
+			let handler = if parser.peek() == Some('=') {
+				parser.advance();
+				parser.skip_ws();
+				super::read_attr_value(parser)
+			} else {
+				String::new()
+			};
+			attrs.push(Attribute {
+				name: format!("on{directive}"),
+				value: AttrValue::Event {
+					event: directive,
+					handler,
+					dependencies: Vec::new(),
+				},
+			});
+			return;
+		}
+		parser.skip_ws();
+		let val = if parser.peek() == Some('=') {
+			parser.advance();
+			parser.skip_ws();
+			super::read_attr_value(parser)
+		} else {
+			"true".to_string()
+		};
+		let av = AttrValue::Static(val);
+		let pa = PropAssignment {
+			name: format!("{name}:{directive}"),
+			value: av,
+		};
+		if is_component {
+			props.push(pa);
+		} else {
+			attrs.push(Attribute {
+				name: pa.name,
+				value: pa.value,
+			});
+		}
+		return;
+	}
+	parser.skip_ws();
+	if parser.peek() == Some('=') {
+		parser.advance();
+		parser.skip_ws();
+		let val = super::read_attr_value(parser);
+		let av = if lex::is_likely_dynamic(&val) {
+			AttrValue::Dynamic {
+				expression: val,
+				dependencies: Vec::new(),
+			}
+		} else {
+			AttrValue::Static(val)
+		};
+		if is_component {
+			props.push(PropAssignment { name, value: av });
+		} else {
+			attrs.push(Attribute { name, value: av });
+		}
+	} else {
+		let av = AttrValue::Static("true".to_string());
+		if is_component {
+			props.push(PropAssignment { name, value: av });
+		} else {
+			attrs.push(Attribute { name, value: av });
+		}
+	}
+}
