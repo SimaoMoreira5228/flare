@@ -16,6 +16,17 @@ export function query(schema, fn) {
 	});
 }
 
+query.live = (schema, fn) => {
+	if (typeof schema === "function") {
+		fn = schema;
+		schema = null;
+	}
+	return register(fn.name || `ql_${handlers.size}`, fn, {
+		type: "live_query",
+		schema,
+	});
+};
+
 export function command(schema, fn) {
 	if (typeof schema === "function") {
 		fn = schema;
@@ -91,6 +102,10 @@ export async function dispatchRemote(name, args) {
 		return { status: 422, body: { error: "Validation failed", issues } };
 	}
 	try {
+		if (entry.opts.type === "live_query") {
+			const generator = entry.fn(...(args || []));
+			return { status: 200, isStream: true, generator };
+		}
 		const result = await entry.fn(...(args || []));
 		return { status: 200, body: result };
 	} catch (err) {

@@ -109,6 +109,7 @@ pub struct BlockEach {
 	pub iterable: String,
 	pub item_name: String,
 	pub index_name: Option<String>,
+	pub key_name: Option<String>,
 	pub dependencies: Vec<NodeId>,
 	pub body: Vec<IRNode>,
 }

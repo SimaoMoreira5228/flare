@@ -58,6 +58,58 @@ export function query(schema, fn) {
 	return remote;
 }
 
+export function queryLive(schema, fn) {
+	if (typeof schema === "function") {
+		fn = schema;
+		schema = null;
+	}
+
+	const remote = async function* (...args) {
+		const isServer = typeof document === "undefined";
+		if (isServer) {
+			yield* fn(...args);
+			return;
+		}
+
+		const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Accept: "text/event-stream",
+			},
+			body: JSON.stringify({ args, type: "live_query" }),
+		});
+
+		if (!res.ok) throw new Error(await res.text());
+
+		const reader = res.body.getReader();
+		const decoder = new TextDecoder();
+		let buffer = "";
+
+		try {
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				buffer += decoder.decode(value, { stream: true });
+				const lines = buffer.split("\n\n");
+				buffer = lines.pop();
+
+				for (const line of lines) {
+					if (line.startsWith("data: ")) {
+						const dataStr = line.slice(6);
+						yield JSON.parse(dataStr);
+					}
+				}
+			}
+		} finally {
+			reader.cancel();
+		}
+	};
+
+	remote.name = fn.name || "anonymous";
+	return remote;
+}
+
 export function command(schema, fn) {
 	if (typeof schema === "function") {
 		fn = schema;

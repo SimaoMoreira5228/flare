@@ -46,11 +46,11 @@ export function signal(initial) {
 
 export function derived(fn) {
 	let value;
-	let dirty = true;
 	const subs = new Set();
 
 	const memo = {
 		_subs: new Set(),
+		// HACK: starts dirty so first read always computes.
 		_dirty: true,
 		_run: () => {
 			for (const s of memo._subs) s._subs.delete(memo);
@@ -62,7 +62,6 @@ export function derived(fn) {
 			} finally {
 				currentEffect = prev;
 			}
-			dirty = false;
 			memo._dirty = false;
 			for (const sub of subs) {
 				if (!sub._dirty) {
@@ -83,7 +82,7 @@ export function derived(fn) {
 			subs.add(currentEffect);
 			currentEffect._subs.add(read);
 		}
-		if (dirty) {
+		if (memo._dirty) {
 			memo._run();
 		}
 		return value;
@@ -144,8 +143,6 @@ export function batch(fn) {
 }
 
 export function $if(condition, consequent, alternate) {
-	// TODO: key-by-value reconciliation — current impl is key-by-index.
-	// List reordering still triggers full swap of affected positions.
 	return () => {
 		const c = typeof condition === "function" ? condition() : condition;
 		if (c) return typeof consequent === "function" ? consequent() : consequent;
@@ -153,10 +150,12 @@ export function $if(condition, consequent, alternate) {
 	};
 }
 
-export function $each(iterable, fn) {
-	// TODO: key-by-value reconciliation — same caveat as $if.
+export function $each(iterable, keyFn, fn) {
 	return () => {
 		const items = typeof iterable === "function" ? iterable() : iterable;
-		return items.flatMap((item, i) => fn(item, i));
+		return items.map((item, i) => {
+			const key = keyFn ? keyFn(item, i) : i;
+			return { __flare_key: key, nodes: fn(item, i) };
+		});
 	};
 }

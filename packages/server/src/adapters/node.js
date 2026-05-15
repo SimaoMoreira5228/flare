@@ -41,6 +41,30 @@ export function createRequestHandler(router, opts = {}) {
 			if (pathname.startsWith("/_flare/remote/") && req.method === "POST") {
 				const result = await handleRemoteRequest(req, pathname);
 				if (result) {
+					if (result.isStream) {
+						res.writeHead(result.status, {
+							"Content-Type": "text/event-stream",
+							"Cache-Control": "no-cache",
+							Connection: "keep-alive",
+						});
+
+						req.on("close", () => {
+							if (result.generator.return) result.generator.return();
+						});
+
+						try {
+							for await (const chunk of result.generator) {
+								res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+							}
+						} catch (e) {
+							res.write(
+								`event: error\ndata: ${JSON.stringify({ error: e.message })}\n\n`,
+							);
+						}
+						res.end();
+						return;
+					}
+
 					res.writeHead(result.status, { "Content-Type": "application/json" });
 					res.end(JSON.stringify(result.body));
 					return;

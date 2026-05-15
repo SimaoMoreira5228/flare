@@ -129,15 +129,43 @@ fn collapse_adjacent_text(component: &mut ComponentIR) -> u32 {
 }
 
 fn collapse_in_place(nodes: &mut Vec<IRNode>) -> u32 {
-	let mut i = 0;
 	let mut collapsed = 0u32;
+
+	for node in nodes.iter_mut() {
+		match node {
+			IRNode::Element(el) => {
+				collapsed += collapse_in_place(&mut el.children);
+			}
+			IRNode::Component(c) => {
+				collapsed += collapse_in_place(&mut c.children);
+			}
+			IRNode::Fragment(f) => {
+				collapsed += collapse_in_place(&mut f.children);
+			}
+			IRNode::BlockIf(b) => {
+				collapsed += collapse_in_place(&mut b.consequent);
+				collapsed += collapse_in_place(&mut b.alternate);
+			}
+			IRNode::BlockEach(e) => {
+				collapsed += collapse_in_place(&mut e.body);
+			}
+			IRNode::Slot(s) => {
+				collapsed += collapse_in_place(&mut s.fallback);
+			}
+			_ => {}
+		}
+	}
+
+	let mut i = 0;
 	while i + 1 < nodes.len() {
-		let left = &nodes[i];
-		let right = &nodes[i + 1];
-		if let (IRNode::Text(l), IRNode::Text(r)) = (left, right) {
-			let combined = l.value.clone() + &r.value;
+		if let (IRNode::Text(l_val), IRNode::Text(_)) = (&nodes[i], &nodes[i + 1]) {
+			let lid = l_val.id;
+			let combined = match (&nodes[i], &nodes[i + 1]) {
+				(IRNode::Text(l), IRNode::Text(r)) => l.value.clone() + &r.value,
+				_ => unreachable!(),
+			};
 			nodes[i] = IRNode::Text(TextNode {
-				id: l.id,
+				id: lid,
 				value: combined,
 			});
 			nodes.remove(i + 1);

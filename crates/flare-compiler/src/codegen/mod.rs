@@ -111,11 +111,6 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 }
 
 fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, scoped_hash: Option<&str>) {
-	// HACK: don't hoist when scoped styles exist — hoisted nodes don't get
-
-	if scoped_hash.is_some() {
-		return;
-	}
 	let mut all_nodes = Vec::new();
 	walk::flatten_nodes(nodes, &mut all_nodes);
 	for node in &all_nodes {
@@ -127,7 +122,7 @@ fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, scoped_hash: Optio
 				"const __static_{} = h('{}', {});",
 				el.id,
 				el.tag,
-				format_attrs_json(&el.attrs, None)
+				format_attrs_json(&el.attrs, scoped_hash)
 			));
 		}
 	}
@@ -175,7 +170,14 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 					Some(idx) => format!("{}, {}", e.item_name, idx),
 					None => e.item_name.clone(),
 				};
-				buf.line(format!("$each(() => ({}), ({}) => [", e.iterable, params));
+				if let Some(key) = &e.key_name {
+					buf.line(format!(
+						"$each(() => ({}), ({}) => ({}), ({}) => [",
+						e.iterable, params, key, params
+					));
+				} else {
+					buf.line(format!("$each(() => ({}), null, ({}) => [", e.iterable, params));
+				}
 				buf.indent();
 				emit_nodes(&e.body, buf, target, scoped_hash);
 				buf.dedent();
@@ -236,29 +238,42 @@ fn emit_component(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildTarge
 }
 
 fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> String {
-	let mut parts: Vec<String> = attrs
-		.iter()
-		.map(|a| {
-			let name = a.name.as_str();
-			if let Some(class_name) = name.strip_prefix("class:") {
-				match &a.value {
-					AttrValue::Static(val) if val == "true" => format!("class: {:?}", class_name),
-					AttrValue::Dynamic { expression, .. } => {
-						format!("class: {} ? {:?} : \"\"", expression, class_name)
-					}
-					_ => format!("class: {:?}", class_name),
+	let mut class_parts: Vec<String> = Vec::new();
+	let mut parts: Vec<String> = Vec::new();
+
+	for a in attrs {
+		let name = a.name.as_str();
+		if let Some(class_name) = name.strip_prefix("class:") {
+			let part = match &a.value {
+				AttrValue::Static(val) if val == "true" => format!("{:?}", class_name),
+				AttrValue::Dynamic { expression, .. } => {
+					format!("({}) ? {:?} : \"\"", expression, class_name)
 				}
-			} else {
-				match &a.value {
-					AttrValue::Static(val) => format!("{}: {:?}", name, val),
-					AttrValue::Dynamic { expression, .. } => format!("{}: {}", name, expression),
-					AttrValue::Event { event, handler, .. } => {
-						format!("on{}: {}", capitalize(event), handler)
-					}
+				_ => format!("{:?}", class_name),
+			};
+			class_parts.push(part);
+		} else {
+			let entry = match &a.value {
+				AttrValue::Static(val) => format!("{}: {:?}", name, val),
+				AttrValue::Dynamic { expression, .. } => format!("{}: {}", name, expression),
+				AttrValue::Event { event, handler, .. } => {
+					format!("on{}: {}", capitalize(event), handler)
 				}
-			}
-		})
-		.collect();
+			};
+			parts.push(entry);
+		}
+	}
+
+	if !class_parts.is_empty() {
+		// HACK: multiple class: directives are joined via [].filter(Boolean).join(" ").
+		// This is correct but emits a runtime array allocation per element update.
+		let expr = if class_parts.len() == 1 {
+			class_parts.remove(0)
+		} else {
+			format!("[{}].filter(Boolean).join(\" \")", class_parts.join(", "))
+		};
+		parts.push(format!("class: {}", expr));
+	}
 
 	if let Some(hash) = scoped_hash {
 		parts.push(format!("'data-flare-scope': {:?}", hash));
@@ -296,8 +311,8 @@ fn emit_scoped_css(component: &ComponentIR) -> Option<String> {
 	)
 }
 
-// HACK: text-based CSS selector rewriting — appends `[data-flare-scope="hash"]`
-
+// HACK: text-based CSS selector rewriting — appends `[data-flare-scope="hash"]` to each selector.
+// Does NOT handle compound selectors (`.a .b`, `:hover`, `>`, `+`, `~` combinators).
 fn rewrite_selectors(css: &str, hash: &str) -> String {
 	let scope_attr = format!("[data-flare-scope=\"{}\"]", hash);
 	let mut out = String::with_capacity(css.len() + scope_attr.len() * 4);
@@ -385,5 +400,23 @@ mod tests {
 		let r = format_attrs_json(&attrs, Some("abc"));
 		assert!(r.contains("class: \"foo\""));
 		assert!(r.contains("'data-flare-scope'"));
+	}
+	#[test]
+	fn multiple_class_directives() {
+		let attrs = [
+			Attribute {
+				name: "class:active".into(),
+				value: AttrValue::Dynamic {
+					expression: "isActive".into(),
+					dependencies: vec![],
+				},
+			},
+			Attribute {
+				name: "class:bold".into(),
+				value: AttrValue::Static("true".into()),
+			},
+		];
+		let r = format_attrs_json(&attrs, None);
+		assert!(r.contains("class: [(isActive) ? \"active\" : \"\", \"bold\"].filter(Boolean).join(\" \")"));
 	}
 }

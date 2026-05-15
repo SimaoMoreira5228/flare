@@ -66,6 +66,17 @@ fn parse_each_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNo
 		parser.advance();
 		index_name = Some(parser.read_ident());
 	}
+	let mut key_name = None;
+	parser.skip_ws();
+	if parser.peek() == Some('(') {
+		parser.advance();
+		let mut key = String::new();
+		while parser.peek().is_some() && parser.peek() != Some(')') {
+			key.push(parser.advance().unwrap());
+		}
+		parser.expect_char(')')?;
+		key_name = Some(key.trim().to_string());
+	}
 	parser.expect_char('}')?;
 	let mut body = Vec::new();
 	super::element::parse_children(parser, &mut body)?;
@@ -84,6 +95,7 @@ fn parse_each_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNo
 			iterable: iterable.trim().to_string(),
 			item_name,
 			index_name,
+			key_name,
 			dependencies: Vec::new(),
 			body,
 		}),
@@ -129,6 +141,33 @@ pub(super) fn parse_attr_or_directive(
 			});
 			return;
 		}
+		if name == "bind" {
+			let val = if parser.peek() == Some('=') {
+				parser.advance();
+				parser.skip_ws();
+				super::read_attr_value(parser)
+			} else {
+				String::new()
+			};
+			let expr = val.trim().trim_start_matches('{').trim_end_matches('}').trim().to_string();
+			attrs.push(Attribute {
+				name: directive.clone(),
+				value: AttrValue::Dynamic {
+					expression: format!("{}()", expr),
+					dependencies: Vec::new(),
+				},
+			});
+			attrs.push(Attribute {
+				name: format!("on{}", capitalize_first(&directive)),
+				value: AttrValue::Event {
+					event: "input".to_string(),
+					handler: format!("(e) => {}.set(e.target.value)", expr),
+					dependencies: Vec::new(),
+				},
+			});
+			return;
+		}
+
 		parser.skip_ws();
 		let val = if parser.peek() == Some('=') {
 			parser.advance();
@@ -137,10 +176,9 @@ pub(super) fn parse_attr_or_directive(
 		} else {
 			"true".to_string()
 		};
-		let av = AttrValue::Static(val);
 		let pa = PropAssignment {
 			name: format!("{name}:{directive}"),
-			value: av,
+			value: AttrValue::Static(val),
 		};
 		if is_component {
 			props.push(pa);
@@ -177,5 +215,13 @@ pub(super) fn parse_attr_or_directive(
 		} else {
 			attrs.push(Attribute { name, value: av });
 		}
+	}
+}
+
+fn capitalize_first(s: &str) -> String {
+	let mut c = s.chars();
+	match c.next() {
+		None => String::new(),
+		Some(f) => f.to_uppercase().to_string() + c.as_str(),
 	}
 }

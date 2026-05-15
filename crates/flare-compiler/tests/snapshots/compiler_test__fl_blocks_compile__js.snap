@@ -18,7 +18,7 @@ export default function (props = {}) {
 			]),
 		]),
 		h('ul', {}, [
-			$each(() => (items()), (item) => [
+			$each(() => (items()), null, (item) => [
 				h('li', {}, [
 					"Item",
 					() => (item),

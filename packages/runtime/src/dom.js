@@ -44,59 +44,89 @@ function appendChild(parent, child) {
 	if (typeof child === "function") {
 		const anchor = document.createComment("");
 		parent.appendChild(anchor);
-		// TODO: key-by-value reconciliation for stable identity across reorders.
 		const fx = effect(() => {
 			const val = child();
-			const newChildren = Array.isArray(val)
-				? val.flat(Infinity)
-				: val != null
-					? [val]
-					: [];
+
+			const normalized = [];
+			const flatten = (items, currentKey = null) => {
+				for (const item of Array.isArray(items) ? items : [items]) {
+					if (item == null) continue;
+					if (typeof item === "object" && "__flare_key" in item) {
+						flatten(item.nodes, item.__flare_key);
+					} else {
+						const n =
+							item instanceof Node
+								? item
+								: document.createTextNode(String(item));
+						n.__flare_key = currentKey;
+						normalized.push(n);
+					}
+				}
+			};
+			flatten(val);
 
 			const live = [];
+			const liveMap = new Map();
+			const unkeyedLive = [];
+
 			let cursor = anchor.nextSibling;
 			while (cursor) {
 				live.push(cursor);
+				const k = cursor.__flare_key;
+				if (k != null) {
+					if (!liveMap.has(k)) liveMap.set(k, []);
+					liveMap.get(k).push(cursor);
+				} else {
+					unkeyedLive.push(cursor);
+				}
 				cursor = cursor.nextSibling;
 			}
 
-			const len = Math.max(live.length, newChildren.length);
 			let insertAfter = anchor;
-			for (let i = 0; i < len; i++) {
-				const existing = live[i];
-				const next = newChildren[i];
+			for (let i = 0; i < normalized.length; i++) {
+				const nextNode = normalized[i];
+				const key = nextNode.__flare_key;
 
-				if (next == null || next === undefined) {
-					if (existing) {
-						disposeFx(existing);
-						existing.remove();
+				let existing = null;
+				if (key != null && liveMap.has(key)) {
+					const arr = liveMap.get(key);
+					if (arr.length > 0) {
+						existing = arr.shift();
 					}
-					continue;
+				} else if (key == null && unkeyedLive.length > 0) {
+					existing = unkeyedLive.shift();
 				}
 
-				const newNode =
-					next instanceof Node ? next : document.createTextNode(String(next));
-
-				if (!existing) {
-					const ref = insertAfter.nextSibling;
-					parent.insertBefore(newNode, ref);
-					insertAfter = newNode;
-				} else if (
-					existing.nodeType === newNode.nodeType &&
-					existing.nodeName === newNode.nodeName
-				) {
+				if (existing && existing !== nextNode) {
 					if (
-						existing.nodeType === 3 &&
-						existing.nodeValue !== newNode.textContent
+						existing.nodeType === nextNode.nodeType &&
+						existing.nodeName === nextNode.nodeName
 					) {
-						existing.nodeValue = String(next);
+						if (
+							existing.nodeType === 3 &&
+							existing.nodeValue !== nextNode.nodeValue
+						) {
+							existing.nodeValue = nextNode.nodeValue;
+						}
+					} else {
+						existing = null;
 					}
-					insertAfter = existing;
+				}
+
+				const nodeToInsert = existing || nextNode;
+				if (insertAfter.nextSibling !== nodeToInsert) {
+					parent.insertBefore(nodeToInsert, insertAfter.nextSibling);
+				}
+				insertAfter = nodeToInsert;
+				nodeToInsert.__flare_reused = true;
+			}
+
+			for (const node of live) {
+				if (!node.__flare_reused) {
+					disposeFx(node);
+					node.remove();
 				} else {
-					disposeFx(existing);
-					parent.insertBefore(newNode, existing);
-					existing.remove();
-					insertAfter = newNode;
+					node.__flare_reused = false;
 				}
 			}
 		});

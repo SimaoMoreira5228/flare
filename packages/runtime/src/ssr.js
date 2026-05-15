@@ -51,8 +51,14 @@ function emitNode(node) {
 	if (typeof node === "function") {
 		const val = node();
 		if (Array.isArray(val)) return val.flat(Infinity).map(emitNode).join("");
+		if (val != null && typeof val === "object" && "__flare_key" in val) {
+			return emitNode(val.nodes);
+		}
 		if (val == null) return "";
 		return escapeHtml(String(val));
+	}
+	if (node != null && typeof node === "object" && "__flare_key" in node) {
+		return emitNode(node.nodes);
 	}
 	if (node.__html) return node.__html;
 	if (Array.isArray(node)) return node.flat(Infinity).map(emitNode).join("");
