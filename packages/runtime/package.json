@@ -1,10 +1,15 @@
 {
   "name": "@flare/runtime",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./client": "./src/dom.js",
+    "./server": "./src/ssr.js",
+    "./signals": "./src/signals.js",
+    "./hydrate": "./src/hydrate.js",
+    "./deferred": "./src/deferred.js"
   },
   "files": ["src"]
 }

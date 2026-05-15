@@ -19,6 +19,12 @@ importers:
 
   packages/runtime: {}
 
+  packages/server:
+    dependencies:
+      '@flare/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+
   packages/vite-plugin:
     dependencies:
       vite:

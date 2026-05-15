@@ -103,11 +103,12 @@ export default defineConfig({
 
   writeFileSync(join(dir, 'src/routes/+page.jsx'), `
 export default function Home() {
-  const count = flare_signal(0)
+  const count = $signal(0)
+  const doubled = $derived(() => count() * 2)
   return (
     <div>
       <h1>Welcome to Flare</h1>
-      <p>Count: {count()}</p>
+      <p>Count: {count()} — Doubled: {doubled()}</p>
       <button onClick={() => count.set(count() + 1)}>
         Increment
       </button>

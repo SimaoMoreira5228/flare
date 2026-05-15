@@ -1,90 +1,105 @@
-import { execSync } from 'child_process'
-import { existsSync, writeFileSync, mkdirSync } from 'fs'
-import { resolve } from 'path'
+import { spawn } from 'child_process'
+import { existsSync } from 'fs'
+import { resolve, relative } from 'path'
 import { createRequire } from 'module'
 
 const require = createRequire(import.meta.url)
+
 const FLARE_EXTENSIONS = ['.jsx', '.tsx', '.fl']
 
 export default function flarePlugin(opts = {}) {
-  const compilerPath = opts.compilerPath || findCompiler()
-  const tmpDir = '/tmp/flare-compile'
+	const compilerPath = opts.compilerPath || findCompiler()
+	let compilerProcess = null
+	let compileQueue = []
+	let isReady = false
 
-  if (!existsSync(tmpDir)) {
-    mkdirSync(tmpDir, { recursive: true })
-  }
+	function getCompiler() {
+		if (!compilerProcess && existsSync(compilerPath)) {
+			compilerProcess = spawn(compilerPath, ['--watch'], {
+				stdio: ['pipe', 'pipe', 'inherit'],
+			})
 
-  return {
-    name: '@flare/vite-plugin',
-    enforce: 'pre',
+			compilerProcess.on('exit', (code) => {
+				compilerProcess = null
+				isReady = false
+			})
 
-    resolveId(id) {
-      if (id === '@flare/runtime') {
-        return this.resolve(require.resolve('@flare/runtime'))
-      }
-      return null
-    },
+			let buffer = ''
+			compilerProcess.stdout.on('data', (data) => {
+				buffer += data.toString()
+				const lines = buffer.split('\n')
+				buffer = lines.pop() || ''
+				for (const line of lines) {
+					if (!line.trim()) continue
+					const resolve = compileQueue.shift()
+					if (resolve) {
+						try {
+							resolve(JSON.parse(line))
+						} catch {
+							resolve({ js_code: `// Flare parse error\n`, dts_code: null, css_code: null })
+						}
+					}
+				}
+			})
 
-    transform(code, id) {
-      const ext = extname(id)
-      if (!FLARE_EXTENSIONS.includes(ext)) return null
+			isReady = true
+		}
+		return compilerProcess
+	}
 
-      try {
-        const result = compileFlare(code, id, compilerPath, tmpDir)
-        return {
-          code: result.js_code,
-          map: null
-        }
-      } catch (err) {
-        this.error(`Flare compile error in ${relative(process.cwd(), id)}: ${err.message}`)
-      }
-    },
+	return {
+		name: '@flare/vite-plugin',
+		enforce: 'pre',
 
-    handleHotUpdate(ctx) {
-      const ext = extname(ctx.file)
-      if (FLARE_EXTENSIONS.includes(ext)) {
-        ctx.server.ws.send({ type: 'full-reload', path: '*' })
-      }
-    }
-  }
+		buildStart() {
+			getCompiler()
+		},
+
+		async transform(code, id) {
+			const ext = extname(id)
+			if (!FLARE_EXTENSIONS.includes(ext)) return null
+
+			const proc = getCompiler()
+			if (!proc) {
+				return {
+					code: `// Flare: compiler not built at ${compilerPath}
+export default function Component() { return [] }`,
+					map: null,
+				}
+			}
+
+			return new Promise((resolve) => {
+				compileQueue.push(resolve)
+				proc.stdin.write(`compile:${id}\x00${code}\n`)
+			}).then((result) => ({
+				code: result.js_code,
+				map: null,
+			}))
+		},
+
+		handleHotUpdate(ctx) {
+			const ext = extname(ctx.file)
+			if (FLARE_EXTENSIONS.includes(ext)) {
+				ctx.server.ws.send({ type: 'full-reload', path: '*' })
+			}
+		},
+	}
 }
 
 function extname(path) {
-  const idx = path.lastIndexOf('.')
-  return idx >= 0 ? path.slice(idx) : ''
+	const idx = path.lastIndexOf('.')
+	return idx >= 0 ? path.slice(idx) : ''
 }
 
 function findCompiler() {
-  const candidates = [
-    './target/release/flare-dev',
-    './target/debug/flare-dev',
-    '../target/release/flare-dev',
-    '../target/debug/flare-dev',
-  ]
-  for (const path of candidates) {
-    if (existsSync(resolve(path))) return resolve(path)
-  }
-  return resolve('./target/debug/flare-dev')
-}
-
-function compileFlare(code, id, compilerPath, tmpDir) {
-  if (!existsSync(compilerPath)) {
-    return {
-      js_code: `// Flare: compiler not built at ${compilerPath}\nexport default function Component() { return [] }`,
-      dts_code: null,
-      css_code: null
-    }
-  }
-
-  const ext = extname(id)
-  const safeName = id.replace(/[^a-zA-Z0-9]/g, '_')
-  const tmpFile = resolve(tmpDir, `${safeName}${ext}`)
-  writeFileSync(tmpFile, code, 'utf-8')
-
-  const output = execSync(`${compilerPath} ${tmpFile}`, {
-    encoding: 'utf-8',
-    maxBuffer: 10 * 1024 * 1024
-  })
-
-  return JSON.parse(output)
+	const candidates = [
+		'./target/release/flare-dev',
+		'./target/debug/flare-dev',
+		'../target/release/flare-dev',
+		'../target/debug/flare-dev',
+	]
+	for (const path of candidates) {
+		if (existsSync(resolve(path))) return resolve(path)
+	}
+	return resolve('./target/debug/flare-dev')
 }

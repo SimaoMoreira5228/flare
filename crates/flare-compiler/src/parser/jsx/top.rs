@@ -183,7 +183,7 @@ impl Parser<'_> {
 			self.advance();
 			self.skip_ws();
 			let ek = self.parse_expr_type();
-			if let ExprKind::Call { callee, .. } = &ek {
+			if let ExprKind::Call { callee, args } = &ek {
 				match callee.as_str() {
 					"$signal" | "flare_signal" => {
 						let sn = names.first().cloned().unwrap_or_default();
@@ -191,25 +191,29 @@ impl Parser<'_> {
 						lowerer.signals.push(SignalDecl {
 							id,
 							name: sn,
-							initial_value: None,
+							initial_value: args.first().cloned(),
 						});
 					}
 					"$derived" | "flare_derived" => {
 						let dn = names.first().cloned().unwrap_or_default();
 						let id = lowerer.next_id();
+						// SAFETY: first arg is the callback body, emitted as-is in codegen
+						let body = args.first().cloned().unwrap_or_default();
 						lowerer.derived.push(DerivedDecl {
 							id,
 							name: dn,
 							dependencies: Vec::new(),
-							body: String::new(),
+							body,
 						});
 					}
 					"$effect" | "flare_effect" => {
 						let id = lowerer.next_id();
+						// SAFETY: first arg is the effect callback body, emitted as-is in codegen
+						let body = args.first().cloned().unwrap_or_default();
 						lowerer.effects.push(EffectDecl {
 							id,
 							dependencies: Vec::new(),
-							body: String::new(),
+							body,
 						});
 					}
 					_ => {}

@@ -65,8 +65,9 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 				parser.advance();
 				parser.skip_ws();
 				let callee = parser.read_ident();
-				if parser.peek() == Some('(') {
+				let body = if parser.peek() == Some('(') {
 					parser.advance();
+					let start = parser.pos;
 					let mut depth = 1i32;
 					while parser.pos < parser.chars.len() && depth > 0 {
 						match parser.chars[parser.pos] {
@@ -76,14 +77,18 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 						}
 						parser.pos += 1;
 					}
-				}
+					let end = parser.pos - 1;
+					parser.chars[start..end].iter().collect::<String>()
+				} else {
+					String::new()
+				};
 				match callee.as_str() {
 					"$signal" | "flare_signal" => {
 						let id = parser.lowerer.next_id();
 						parser.lowerer.signals.push(SignalDecl {
 							id,
 							name,
-							initial_value: None,
+							initial_value: if body.is_empty() { None } else { Some(body) },
 						});
 					}
 					"$derived" | "flare_derived" => {
@@ -92,7 +97,7 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 							id,
 							name,
 							dependencies: Vec::new(),
-							body: String::new(),
+							body,
 						});
 					}
 					_ => {}
@@ -107,8 +112,9 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 
 		if parser.starts_with("$effect") || parser.starts_with("flare_effect") {
 			let callee = parser.read_ident();
-			if parser.peek() == Some('(') {
+			let body = if parser.peek() == Some('(') {
 				parser.advance();
+				let start = parser.pos;
 				let mut depth = 1i32;
 				while parser.pos < parser.chars.len() && depth > 0 {
 					match parser.chars[parser.pos] {
@@ -118,13 +124,17 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 					}
 					parser.pos += 1;
 				}
-			}
+				let end = parser.pos - 1;
+				parser.chars[start..end].iter().collect::<String>()
+			} else {
+				String::new()
+			};
 			if callee == "$effect" || callee == "flare_effect" {
 				let id = parser.lowerer.next_id();
 				parser.lowerer.effects.push(EffectDecl {
 					id,
 					dependencies: Vec::new(),
-					body: String::new(),
+					body,
 				});
 			}
 			if parser.peek() == Some(';') {

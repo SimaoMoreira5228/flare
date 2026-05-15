@@ -7,12 +7,11 @@ pub type NodeId = u32;
 pub struct ComponentIR {
 	pub id: String,
 	pub source: String,
-	pub nodes: Vec<IRNode>,
+	pub root: Vec<IRNode>,
 	pub signals: Vec<SignalDecl>,
 	pub derived: Vec<DerivedDecl>,
 	pub effects: Vec<EffectDecl>,
 	pub styles: Vec<ScopedStyle>,
-	pub slots: Vec<SlotDecl>,
 	pub exports: Vec<String>,
 }
 
@@ -45,12 +44,6 @@ pub struct ScopedStyle {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SlotDecl {
-	pub name: Option<String>,
-	pub node_id: NodeId,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum IRNode {
 	Element(ElementNode),
 	Text(TextNode),
@@ -67,7 +60,7 @@ pub struct ElementNode {
 	pub id: NodeId,
 	pub tag: String,
 	pub attrs: Vec<Attribute>,
-	pub children: Vec<NodeId>,
+	pub children: Vec<IRNode>,
 	pub is_static: bool,
 }
 
@@ -89,7 +82,7 @@ pub struct ComponentNode {
 	pub id: NodeId,
 	pub name: String,
 	pub props: Vec<PropAssignment>,
-	pub children: Vec<NodeId>,
+	pub children: Vec<IRNode>,
 	pub client_directive: Option<ClientDirective>,
 }
 
@@ -97,7 +90,7 @@ pub struct ComponentNode {
 pub struct SlotNode {
 	pub id: NodeId,
 	pub name: Option<String>,
-	pub fallback: Vec<NodeId>,
+	pub fallback: Vec<IRNode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,8 +98,8 @@ pub struct BlockIf {
 	pub id: NodeId,
 	pub condition: String,
 	pub dependencies: Vec<NodeId>,
-	pub consequent: Vec<NodeId>,
-	pub alternate: Vec<NodeId>,
+	pub consequent: Vec<IRNode>,
+	pub alternate: Vec<IRNode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -116,13 +109,13 @@ pub struct BlockEach {
 	pub item_name: String,
 	pub index_name: Option<String>,
 	pub dependencies: Vec<NodeId>,
-	pub body: Vec<NodeId>,
+	pub body: Vec<IRNode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FragmentNode {
 	pub id: NodeId,
-	pub children: Vec<NodeId>,
+	pub children: Vec<IRNode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,6 +175,8 @@ pub enum DepNode {
 	IRNode(NodeId),
 }
 
+// WARN: DepGraph nodes reference IR nodes by NodeId, not by index into a flat vec
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DepGraph(StableDiGraph<DepNode, DepEdge>);
 
@@ -238,25 +233,50 @@ impl Default for DepGraph {
 	}
 }
 
-pub fn node_id(node: &IRNode) -> NodeId {
-	match node {
-		IRNode::Element(n) => n.id,
-		IRNode::Text(n) => n.id,
-		IRNode::ReactiveText(n) => n.id,
-		IRNode::Component(n) => n.id,
-		IRNode::Slot(n) => n.id,
-		IRNode::BlockIf(n) => n.id,
-		IRNode::BlockEach(n) => n.id,
-		IRNode::Fragment(n) => n.id,
+pub fn flatten_nodes<'a>(nodes: &'a [IRNode], acc: &mut Vec<&'a IRNode>) {
+	for node in nodes {
+		acc.push(node);
+		match node {
+			IRNode::Element(n) => flatten_nodes(&n.children, acc),
+			IRNode::Component(n) => flatten_nodes(&n.children, acc),
+			IRNode::Fragment(n) => flatten_nodes(&n.children, acc),
+			IRNode::BlockIf(n) => {
+				flatten_nodes(&n.consequent, acc);
+				flatten_nodes(&n.alternate, acc);
+			}
+			IRNode::BlockEach(n) => flatten_nodes(&n.body, acc),
+			IRNode::Slot(n) => flatten_nodes(&n.fallback, acc),
+			_ => {}
+		}
 	}
 }
 
-pub fn is_node_static(node: &IRNode) -> bool {
-	match node {
-		IRNode::Text(_) => true,
-		IRNode::Element(n) => n.is_static,
-		IRNode::Fragment(_) | IRNode::ReactiveText(_) => false,
-		IRNode::Component(_) | IRNode::BlockIf(_) => false,
-		IRNode::BlockEach(_) | IRNode::Slot(_) => false,
+impl IRNode {
+	pub fn id(&self) -> NodeId {
+		match self {
+			IRNode::Element(n) => n.id,
+			IRNode::Text(n) => n.id,
+			IRNode::ReactiveText(n) => n.id,
+			IRNode::Component(n) => n.id,
+			IRNode::Slot(n) => n.id,
+			IRNode::BlockIf(n) => n.id,
+			IRNode::BlockEach(n) => n.id,
+			IRNode::Fragment(n) => n.id,
+		}
+	}
+
+	pub fn walk_children(&self, f: &mut dyn FnMut(&[IRNode])) {
+		match self {
+			IRNode::Element(n) => f(&n.children),
+			IRNode::Component(n) => f(&n.children),
+			IRNode::Fragment(n) => f(&n.children),
+			IRNode::BlockIf(n) => {
+				f(&n.consequent);
+				f(&n.alternate);
+			}
+			IRNode::BlockEach(n) => f(&n.body),
+			IRNode::Slot(n) => f(&n.fallback),
+			_ => {}
+		}
 	}
 }

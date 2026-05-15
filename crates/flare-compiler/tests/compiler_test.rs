@@ -1,9 +1,14 @@
 use std::path::Path;
 
-use flare_compiler::codegen;
-use flare_compiler::ir::IRNode;
+use flare_compiler::Compiler;
+use flare_compiler::codegen::{BuildTarget, CodegenOutput};
+use flare_compiler::ir::{IRNode, flatten_nodes};
 use flare_compiler::parser::SourceFile;
 use insta::assert_json_snapshot;
+
+fn compiler() -> Compiler {
+	Compiler::new().target(BuildTarget::Client)
+}
 
 fn fixture(name: &str) -> String {
 	let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -13,12 +18,12 @@ fn fixture(name: &str) -> String {
 	std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("Failed to read fixture {name}: {e}"))
 }
 
-fn compile_jsx(source: &str) -> codegen::CodegenOutput {
-	flare_compiler::compile(SourceFile::Jsx(source.to_string())).unwrap()
+fn compile_jsx(source: &str) -> CodegenOutput {
+	compiler().compile(SourceFile::Jsx(source.to_string())).unwrap()
 }
 
-fn compile_fl(source: &str) -> codegen::CodegenOutput {
-	flare_compiler::compile(SourceFile::Fl(source.to_string())).unwrap()
+fn compile_fl(source: &str) -> CodegenOutput {
+	compiler().compile(SourceFile::Fl(source.to_string())).unwrap()
 }
 
 fn parse_jsx(source: &str) -> flare_compiler::ir::ComponentIR {
@@ -31,7 +36,7 @@ fn parse_fl(source: &str) -> flare_compiler::ir::ComponentIR {
 
 fn node_counts(ir: &flare_compiler::ir::ComponentIR) -> serde_json::Value {
 	let mut counts = serde_json::Map::new();
-	for node in &ir.nodes {
+	let mut walk = |node: &IRNode| {
 		let label = match node {
 			IRNode::Element(_) => "element",
 			IRNode::Text(_) => "text",
@@ -47,11 +52,29 @@ fn node_counts(ir: &flare_compiler::ir::ComponentIR) -> serde_json::Value {
 				Some(serde_json::Value::Number(n)) => serde_json::Number::from(n.as_u64().unwrap_or(0) + 1),
 				_ => serde_json::Number::from(1),
 			});
+	};
+	fn walk_tree(nodes: &[IRNode], f: &mut impl FnMut(&IRNode)) {
+		for node in nodes {
+			f(node);
+			match node {
+				IRNode::Element(n) => walk_tree(&n.children, f),
+				IRNode::Component(n) => walk_tree(&n.children, f),
+				IRNode::Fragment(n) => walk_tree(&n.children, f),
+				IRNode::BlockIf(n) => {
+					walk_tree(&n.consequent, f);
+					walk_tree(&n.alternate, f);
+				}
+				IRNode::BlockEach(n) => walk_tree(&n.body, f),
+				IRNode::Slot(n) => walk_tree(&n.fallback, f),
+				_ => {}
+			}
+		}
 	}
+	walk_tree(&ir.root, &mut walk);
 	serde_json::Value::Object(counts)
 }
 
-fn summary(output: &codegen::CodegenOutput) -> serde_json::Value {
+fn summary(output: &CodegenOutput) -> serde_json::Value {
 	serde_json::json!({
 		"js_lines": output.js_code.lines().count(),
 		"has_dts": output.dts_code.is_some(),
@@ -106,8 +129,13 @@ fn fl_blocks_parse() {
 	assert_json_snapshot!("fl_blocks_parse__signals", &ir.signals);
 	assert_json_snapshot!("fl_blocks_parse__nodes", node_counts(&ir));
 
-	let has_block_if = ir.nodes.iter().any(|n| matches!(n, IRNode::BlockIf(_)));
-	let has_block_each = ir.nodes.iter().any(|n| matches!(n, IRNode::BlockEach(_)));
+	let flat = {
+		let mut v = Vec::new();
+		flatten_nodes(&ir.root, &mut v);
+		v
+	};
+	let has_block_if = flat.iter().any(|n| matches!(n, IRNode::BlockIf(_)));
+	let has_block_each = flat.iter().any(|n| matches!(n, IRNode::BlockEach(_)));
 	assert!(has_block_if, "blocks.fl should produce a BlockIf node");
 	assert!(has_block_each, "blocks.fl should produce a BlockEach node");
 }
@@ -135,7 +163,7 @@ fn fl_roundtrip_deterministic() {
 
 #[test]
 fn jsx_partial_input_is_lenient() {
-	let result = flare_compiler::compile(SourceFile::Jsx(
+	let result = compiler().compile(SourceFile::Jsx(
 		"export default function Broken() { return <div>ok </div> }".to_string(),
 	));
 	assert!(result.is_ok(), "valid partial component should compile");
@@ -143,7 +171,7 @@ fn jsx_partial_input_is_lenient() {
 
 #[test]
 fn fl_unknown_block_type() {
-	let result = flare_compiler::compile(SourceFile::Fl("<script>let x = 1;</script>{#foobar}x{/foobar}".to_string()));
+	let result = compiler().compile(SourceFile::Fl("<script>let x = 1;</script>{#foobar}x{/foobar}".to_string()));
 	assert!(result.is_err(), "unknown block type should error");
 }
 

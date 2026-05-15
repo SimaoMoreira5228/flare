@@ -1,38 +1,80 @@
+import { Readable } from 'stream';
 import { renderComponent } from '@flare/runtime';
+import { initDeferredResolver, getDeferredData } from '@flare/runtime/deferred';
 
-// SAFETY: renderToString calls Component() which may have side effects (effects)
-// Effects are client-only and short-circuit in SSR via the ssr.js h() implementation.
+export function renderPage(Component, props = {}) {
+	return new ReadableStream({
+		async start(controller) {
+			try {
+				const vnodes = Component(props);
+				const html = renderComponent(() => vnodes, {});
+				controller.enqueue(new TextEncoder().encode(html));
+			} catch (err) {
+				const errHtml = `<div data-flare-error>${escapeHtml(err.message)}</div>`;
+				controller.enqueue(new TextEncoder().encode(errHtml));
+			}
 
-export async function renderPage(Component, props = {}) {
-  try {
-    const vnodes = Component(props);
-    return renderComponent(() => vnodes, {});
-  } catch (err) {
-    return `<div data-flare-error>${escapeHtml(err.message)}</div>`;
-  }
+			for (const [key, value] of Object.entries(props)) {
+				if (value != null && typeof value === 'object' && Symbol.asyncIterator in value) {
+					controller.enqueue(
+						new TextEncoder().encode(`<script type="flare/defer" data-key="${key}">`)
+					);
+					try {
+						for await (const chunk of value) {
+							const json = JSON.stringify({ key, data: chunk });
+							controller.enqueue(new TextEncoder().encode(`${json}\n`));
+						}
+					} catch { /* stream error — skip remaining chunks */ }
+					controller.enqueue(new TextEncoder().encode(`</script>`));
+				}
+			}
+			controller.close();
+		}
+	});
 }
 
 export function renderLayout(Component, content) {
-  const vnodes = Component({ children: content });
-  return renderComponent(() => vnodes, {});
+	const vnodes = Component({ children: content });
+	return renderComponent(() => vnodes, {});
 }
 
-export function htmlDocument(body, opts = {}) {
-  const { title = 'Flare App', lang = 'en', head = '' } = opts;
-  return `<!DOCTYPE html>
-<html lang="${lang}">
+export function htmlDocument(bodyStream) {
+	const encoder = new TextEncoder();
+	const header = `<!DOCTYPE html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${escapeHtml(title)}</title>
-${head}
+<title>Flare App</title>
+<script type="module">
+import { initDeferredResolver } from '/@id/__x00__@flare/runtime/deferred';
+initDeferredResolver();
+</script>
 </head>
 <body>
-<div id="app">${body}</div>
+<div id="app">`;
+
+	const footer = `</div>
 </body>
 </html>`;
+
+	return new ReadableStream({
+		async start(controller) {
+			controller.enqueue(encoder.encode(header));
+			if (bodyStream) {
+				const reader = bodyStream.getReader();
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					controller.enqueue(value);
+				}
+			}
+			controller.enqueue(encoder.encode(footer));
+			controller.close();
+		}
+	});
 }
 
 function escapeHtml(str) {
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
