@@ -17,7 +17,7 @@ fn strip_arrow(body: &str) -> String {
 	body.to_string()
 }
 
-pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
+pub fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
 	parser.advance();
 	for _ in 0..6 {
 		parser.advance();
@@ -47,9 +47,13 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 			return Ok(());
 		}
 
-		if parser.starts_with("let ") || parser.starts_with("let\t") ||
-		   parser.starts_with("const ") || parser.starts_with("const\t") ||
-		   parser.starts_with("var ") || parser.starts_with("var\t") {
+		if parser.starts_with("let ")
+			|| parser.starts_with("let\t")
+			|| parser.starts_with("const ")
+			|| parser.starts_with("const\t")
+			|| parser.starts_with("var ")
+			|| parser.starts_with("var\t")
+		{
 			while parser.peek().map(|c| !c.is_whitespace()).unwrap_or(false) {
 				parser.advance();
 			}

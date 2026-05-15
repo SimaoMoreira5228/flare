@@ -5,5 +5,5 @@ expression: summary(&output)
 {
   "has_css": true,
   "has_dts": true,
-  "js_lines": 52
+  "js_lines": 42
 }

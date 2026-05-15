@@ -34,21 +34,24 @@ export function createRequestHandler(server, opts = {}) {
 	return async (req, res) => {
 		try {
 			const protocol = req.headers["x-forwarded-proto"] || "http";
-			const host = req.headers["host"] || "localhost";
+			const host = req.headers.host || "localhost";
 			const url = new URL(req.url, `${protocol}://${host}`);
 
-			if (dev && tryServeStatic(req, url.pathname, publicDir, dev, res)) return;
+			if (await tryServeStatic(req, url.pathname, publicDir, dev, res)) return;
 
 			const request = new Request(url, {
 				method: req.method,
 				headers: req.headers,
-				body: (req.method !== "GET" && req.method !== "HEAD") ? req : null,
+				body: req.method !== "GET" && req.method !== "HEAD" ? req : null,
 				duplex: "half",
 			});
 
 			const response = await server.handle(request);
 
-			res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+			res.writeHead(
+				response.status,
+				Object.fromEntries(response.headers.entries()),
+			);
 			if (response.body) {
 				const reader = response.body.getReader();
 				while (true) {
@@ -66,7 +69,7 @@ export function createRequestHandler(server, opts = {}) {
 	};
 }
 
-function tryServeStatic(_req, pathname, publicDir, dev, res) {
+async function tryServeStatic(_req, pathname, publicDir, dev, res) {
 	if (dev) return false;
 	const resolved = pathname === "/" ? "/index.html" : pathname;
 	const safe = normalize(join(publicDir, resolved));
@@ -89,8 +92,11 @@ function tryServeStatic(_req, pathname, publicDir, dev, res) {
 	return false;
 }
 
-function parseBody(req, limit = 1048576) {
-	// SAFETY: [BREAKING] Simple buffer-based body parsing is vulnerable to memory exhaustion (OOM). Production adapters MUST use streaming body parsing with strict, configurable size limits (e.g. 512KB by default).
+function _parseBody(req, limit = 1048576) {
+	const contentLength = req.headers["content-length"];
+	if (contentLength && parseInt(contentLength, 10) > limit) {
+		throw new Error("Payload too large");
+	}
 	return new Promise((resolve, reject) => {
 		let data = "";
 		let size = 0;

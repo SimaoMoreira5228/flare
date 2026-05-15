@@ -12,7 +12,7 @@ export class FlareServer {
 		const pathname = url.pathname;
 
 		const contentLength = request.headers.get("content-length");
-		if (contentLength && parseInt(contentLength) > 1048576) {
+		if (contentLength && parseInt(contentLength, 10) > 1048576) {
 			return new Response("Payload Too Large", { status: 413 });
 		}
 

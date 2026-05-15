@@ -217,10 +217,7 @@ pub fn generate_client_wrappers(functions: &[RemoteFunction]) -> String {
 			RemoteFnType::Prerender => "query",
 		};
 		out.push_str(&format!("export const {} = {}(async (...args) => {{\n", f.name, remote_fn));
-		out.push_str(&format!(
-			"  // fetch: /_flare/remote/{}\n",
-			f.stable_id
-		));
+		out.push_str(&format!("  // fetch: /_flare/remote/{}\n", f.stable_id));
 		out.push_str(&format!(
 			"  throw new Error('{} is server-only — client wrapper must be called via fetch');\n",
 			f.name
@@ -302,7 +299,7 @@ import * as db from '$lib/server/database';
 export const getPost = query(async (slug) => {
   return db.find(slug);
 });"#;
-		let fns = parse_remote(source).unwrap();
+		let fns = parse_remote(source, "test.ts").unwrap();
 		assert_eq!(fns.len(), 1);
 		assert_eq!(fns[0].name, "getPost");
 		assert_eq!(fns[0].fn_type, RemoteFnType::Query);
@@ -314,7 +311,7 @@ export const getPost = query(async (slug) => {
 export const getLivePost = query.live(async function*(slug) {
   yield slug;
 });"#;
-		let fns = parse_remote(source).unwrap();
+		let fns = parse_remote(source, "test.ts").unwrap();
 		assert_eq!(fns.len(), 1);
 		assert_eq!(fns[0].name, "getLivePost");
 		assert_eq!(fns[0].fn_type, RemoteFnType::LiveQuery);
@@ -327,7 +324,7 @@ import * as v from 'valibot';
 export const getPost = query(v.string(), async (slug) => {
   return slug;
 });"#;
-		let fns = parse_remote(source).unwrap();
+		let fns = parse_remote(source, "test.ts").unwrap();
 		assert_eq!(fns.len(), 1);
 		assert_eq!(fns[0].name, "getPost");
 		assert!(fns[0].schema.is_some());
@@ -339,7 +336,7 @@ export const getPost = query(v.string(), async (slug) => {
 export const getPost = query(async (slug) => slug);
 export const createPost = command(async (data) => data);
 "#;
-		let fns = parse_remote(source).unwrap();
+		let fns = parse_remote(source, "test.ts").unwrap();
 		assert_eq!(fns.len(), 2);
 		assert_eq!(fns[0].fn_type, RemoteFnType::Query);
 		assert_eq!(fns[1].fn_type, RemoteFnType::Command);
@@ -348,6 +345,7 @@ export const createPost = command(async (data) => data);
 	#[test]
 	fn generate_client_wrapper_output() {
 		let fns = vec![RemoteFunction {
+			stable_id: "test_getPost".into(),
 			name: "getPost".into(),
 			fn_type: RemoteFnType::Query,
 			schema: None,
@@ -360,6 +358,7 @@ export const createPost = command(async (data) => data);
 	#[test]
 	fn generate_type_decls() {
 		let fns = vec![RemoteFunction {
+			stable_id: "test_getPost".into(),
 			name: "getPost".into(),
 			fn_type: RemoteFnType::Query,
 			schema: None,

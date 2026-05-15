@@ -26,7 +26,7 @@ function parseFile(routesDir, fullPath) {
 	const rel = relative(routesDir, fullPath);
 	const parts = rel.split(sep);
 	const filename = parts.pop();
-	const path = "/" + parts.join("/").replace(/\[([^\]]+)\]/g, ":$1");
+	const path = `/${parts.join("/").replace(/\[([^\]]+)\]/g, ":$1")}`;
 
 	if (filename.startsWith("+page.")) {
 		const ext = filename.split(".").pop();

@@ -4,7 +4,7 @@ use super::super::FlParser;
 use super::block::parse_attr_or_directive;
 use crate::ir::*;
 
-pub(super) fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<()> {
+pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<()> {
 	let start_pos = parser.pos;
 	parser.expect_char('<')?;
 	parser.skip_ws();
@@ -93,8 +93,7 @@ pub(super) fn parse_element(parser: &mut FlParser, parent_children: Option<&mut 
 			},
 		})
 	} else {
-		let is_static =
-			children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
+		let is_static = children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
 		IRNode::Element(ElementNode {
 			id,
 			tag,
@@ -149,7 +148,7 @@ fn parse_slot(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) 
 	Ok(())
 }
 
-pub(super) fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Result<()> {
+pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Result<()> {
 	loop {
 		parser.skip_ws();
 		match parser.peek() {
@@ -214,10 +213,7 @@ pub(super) fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) 
 					children.push(IRNode::Text(TextNode {
 						id: parser.lowerer.next_id(),
 						value: text,
-						span: Span {
-							start,
-							end: parser.pos,
-						},
+						span: Span { start, end: parser.pos },
 					}));
 				}
 			}

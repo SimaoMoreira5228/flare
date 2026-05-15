@@ -19,19 +19,37 @@ fn fixture(name: &str) -> String {
 }
 
 fn compile_jsx(source: &str) -> CodegenOutput {
-	compiler().compile(SourceFile::Jsx(source.to_string())).unwrap()
+	compiler()
+		.compile(SourceFile::Jsx {
+			path: "test.jsx".to_string(),
+			content: source.to_string(),
+		})
+		.unwrap()
 }
 
 fn compile_fl(source: &str) -> CodegenOutput {
-	compiler().compile(SourceFile::Fl(source.to_string())).unwrap()
+	compiler()
+		.compile(SourceFile::Fl {
+			path: "test.fl".to_string(),
+			content: source.to_string(),
+		})
+		.unwrap()
 }
 
 fn parse_jsx(source: &str) -> flare_compiler::ir::ComponentIR {
-	flare_compiler::parser::parse(SourceFile::Jsx(source.to_string())).unwrap()
+	flare_compiler::parser::parse(SourceFile::Jsx {
+		path: "test.jsx".to_string(),
+		content: source.to_string(),
+	})
+	.unwrap()
 }
 
 fn parse_fl(source: &str) -> flare_compiler::ir::ComponentIR {
-	flare_compiler::parser::parse(SourceFile::Fl(source.to_string())).unwrap()
+	flare_compiler::parser::parse(SourceFile::Fl {
+		path: "test.fl".to_string(),
+		content: source.to_string(),
+	})
+	.unwrap()
 }
 
 fn node_counts(ir: &flare_compiler::ir::ComponentIR) -> serde_json::Value {
@@ -146,15 +164,19 @@ fn fl_roundtrip_deterministic() {
 
 #[test]
 fn jsx_partial_input_is_lenient() {
-	let result = compiler().compile(SourceFile::Jsx(
-		"export default function Broken() { return <div>ok </div> }".to_string(),
-	));
+	let result = compiler().compile(SourceFile::Jsx {
+		path: "test.jsx".to_string(),
+		content: "export default function Broken() { return <div>ok </div> }".to_string(),
+	});
 	assert!(result.is_ok(), "valid partial component should compile");
 }
 
 #[test]
 fn fl_unknown_block_type() {
-	let result = compiler().compile(SourceFile::Fl("<script>let x = 1;</script>{#foobar}x{/foobar}".to_string()));
+	let result = compiler().compile(SourceFile::Fl {
+		path: "test.fl".to_string(),
+		content: "<script>let x = 1;</script>{#foobar}x{/foobar}".to_string(),
+	});
 	assert!(result.is_err(), "unknown block type should error");
 }
 

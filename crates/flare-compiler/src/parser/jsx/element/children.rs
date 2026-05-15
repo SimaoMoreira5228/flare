@@ -105,10 +105,7 @@ impl Parser<'_> {
 						children.push(IRNode::Text(TextNode {
 							id: lowerer.next_id(),
 							value: text,
-							span: Span {
-								start,
-								end: self.pos,
-							},
+							span: Span { start, end: self.pos },
 						}));
 					}
 				}

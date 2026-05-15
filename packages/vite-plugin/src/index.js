@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateManifest } from "./manifest.js";
@@ -19,7 +19,7 @@ function findCompiler() {
 	return null;
 }
 
-const FLARE_EXTENSIONS = [".jsx", ".tsx", ".fl", ".remote.ts"];
+const FLARE_EXTENSIONS = [".jsx", ".tsx", ".fl", ".md", ".remote.ts"];
 
 export default function flarePlugin(opts = {}) {
 	const compilerPath = opts.compilerPath || findCompiler();
@@ -60,7 +60,7 @@ export default function flarePlugin(opts = {}) {
 							pending.delete(msg.id);
 							resolve(msg);
 						}
-					} catch (e) {
+					} catch (_e) {
 						// logs or errors
 					}
 				} else {

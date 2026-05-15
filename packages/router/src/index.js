@@ -2,7 +2,7 @@ function segmentize(path) {
 	return path.split("/").filter(Boolean);
 }
 
-function matchSegments(routeSegs, pathSegs) {
+function _matchSegments(routeSegs, pathSegs) {
 	if (routeSegs.length !== pathSegs.length) return null;
 	const params = {};
 	for (let i = 0; i < routeSegs.length; i++) {
@@ -37,8 +37,10 @@ export class Router {
 
 		for (const route of this.routes) {
 			const routeSegs = route.segments;
-			if (route.kind === "page" && routeSegs.length !== pathSegs.length) continue;
-			if (route.kind === "layout" && routeSegs.length > pathSegs.length) continue;
+			if (route.kind === "page" && routeSegs.length !== pathSegs.length)
+				continue;
+			if (route.kind === "layout" && routeSegs.length > pathSegs.length)
+				continue;
 
 			const params = {};
 			let match = true;

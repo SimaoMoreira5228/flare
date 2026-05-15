@@ -8,7 +8,6 @@ pub mod remote;
 use codegen::{BuildTarget, CodegenOutput};
 use miette::Result;
 use parser::SourceFile;
-
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
@@ -44,7 +43,7 @@ impl Compiler {
 
 	pub fn compile(&self, source: SourceFile) -> Result<CodegenOutput> {
 		match source {
-			SourceFile::Jsx { ref path, .. } | SourceFile::Fl { ref path, .. } => {
+			SourceFile::Jsx { ref path, .. } | SourceFile::Fl { ref path, .. } | SourceFile::Md { ref path, .. } => {
 				let path = path.clone();
 				let component = parser::parse(source)?;
 				let analysis = analyzer::analyze(component)?;
@@ -117,6 +116,10 @@ pub fn compile_wasm(
 			path: path.into(),
 			content: content.into(),
 		},
+		"md" => SourceFile::Md {
+			path: path.into(),
+			content: content.into(),
+		},
 		"remote" => SourceFile::Remote {
 			path: path.into(),
 			content: content.into(),
@@ -129,4 +132,3 @@ pub fn compile_wasm(
 
 	serde_json::to_string(&result).map_err(|e| e.to_string())
 }
-

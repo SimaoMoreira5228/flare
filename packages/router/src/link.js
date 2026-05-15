@@ -3,7 +3,15 @@ export function setupLinks(router, onNavigate) {
 
 	document.addEventListener("click", (e) => {
 		const link = e.target.closest("a");
-		if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+		if (
+			!link ||
+			e.button !== 0 ||
+			e.ctrlKey ||
+			e.metaKey ||
+			e.shiftKey ||
+			e.altKey
+		)
+			return;
 
 		const url = new URL(link.href, location.href);
 		if (url.origin !== location.origin) return;
@@ -69,7 +77,9 @@ export function setupLinks(router, onNavigate) {
 				m.addedNodes.forEach((node) => {
 					if (node.nodeType === 1) {
 						if (node.tagName === "A") observer.observe(node);
-						node.querySelectorAll("a").forEach((a) => observer.observe(a));
+						node.querySelectorAll("a").forEach((a) => {
+							observer.observe(a);
+						});
 					}
 				});
 			}

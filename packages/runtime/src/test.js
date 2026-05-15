@@ -20,17 +20,16 @@ export function h(tag, attrs, children) {
 	return { tag, attrs: attrs || {}, children: children || [] };
 }
 
-export function $if(parent, condition, consequent, alternate, anchor) {
+export function $if(_parent, condition, consequent, alternate, _anchor) {
 	const c = typeof condition === "function" ? condition() : condition;
 	if (c) return typeof consequent === "function" ? consequent() : consequent;
 	return typeof alternate === "function" ? alternate() : alternate || [];
 }
 
-export function $each(parent, iterable, keyFn, mapFn, anchor) {
+export function $each(_parent, iterable, _keyFn, mapFn, _anchor) {
 	const items = typeof iterable === "function" ? iterable() : iterable;
 	return items.flatMap((item, i) => mapFn(item, i));
 }
-
 
 export function renderComponent(fn, props) {
 	const result = fn(props || {});

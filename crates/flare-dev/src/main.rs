@@ -1,6 +1,7 @@
 use std::io::Write;
-use tokio::io::{self, AsyncReadExt};
+
 use flare_compiler::codegen::BuildTarget;
+use tokio::io::{self, AsyncReadExt};
 
 #[tokio::main]
 async fn main() -> miette::Result<()> {
@@ -34,7 +35,7 @@ async fn run_watch_json() -> miette::Result<()> {
 
 	loop {
 		let mut len_buf = [0u8; 4];
-		if let Err(_) = stdin.read_exact(&mut len_buf).await {
+		if stdin.read_exact(&mut len_buf).await.is_err() {
 			break;
 		}
 		let len = u32::from_be_bytes(len_buf) as usize;
@@ -95,11 +96,25 @@ fn send_response(resp: serde_json::Value) {
 
 fn compile_source(path: &str, source: &str, target: BuildTarget) -> miette::Result<flare_compiler::codegen::CodegenOutput> {
 	let source_file = if path.ends_with(".remote.ts") {
-		flare_compiler::parser::SourceFile::Remote { path: path.to_string(), content: source.to_string() }
+		flare_compiler::parser::SourceFile::Remote {
+			path: path.to_string(),
+			content: source.to_string(),
+		}
 	} else if path.ends_with(".fl") {
-		flare_compiler::parser::SourceFile::Fl { path: path.to_string(), content: source.to_string() }
+		flare_compiler::parser::SourceFile::Fl {
+			path: path.to_string(),
+			content: source.to_string(),
+		}
+	} else if path.ends_with(".md") {
+		flare_compiler::parser::SourceFile::Md {
+			path: path.to_string(),
+			content: source.to_string(),
+		}
 	} else {
-		flare_compiler::parser::SourceFile::Jsx { path: path.to_string(), content: source.to_string() }
+		flare_compiler::parser::SourceFile::Jsx {
+			path: path.to_string(),
+			content: source.to_string(),
+		}
 	};
 
 	flare_compiler::Compiler::new()

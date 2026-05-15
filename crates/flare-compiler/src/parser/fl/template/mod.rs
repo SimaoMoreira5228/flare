@@ -1,12 +1,12 @@
-pub(super) mod block;
-pub(super) mod element;
+pub mod block;
+pub mod element;
 
 use miette::Result;
 
 use super::FlParser;
 use crate::ir::*;
 
-pub(super) fn parse_template(parser: &mut FlParser, _source: &str) -> Result<()> {
+pub fn parse_template(parser: &mut FlParser, _source: &str) -> Result<()> {
 	loop {
 		parser.skip_ws();
 		if parser.peek() == Some('<') {

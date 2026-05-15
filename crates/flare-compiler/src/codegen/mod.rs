@@ -169,7 +169,13 @@ fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarge
 	}
 }
 
-fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scoped_hash: Option<&str>, parent_var: Option<&str>) {
+fn emit_nodes(
+	nodes: &[IRNode],
+	buf: &mut CodeBuffer,
+	target: BuildTarget,
+	scoped_hash: Option<&str>,
+	parent_var: Option<&str>,
+) {
 	for node in nodes {
 		match node {
 			IRNode::Text(text) => {
@@ -183,9 +189,15 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 					if el.is_static && el.children.is_empty() {
 						buf.line_with_span(format!("__tmpl_{},", el.id), Some(el.span));
 					} else if el.children.is_empty() {
-						buf.line_with_span(format!("h('{}', {}),", el.tag, format_attrs_json(&el.attrs, scoped_hash)), Some(el.span));
+						buf.line_with_span(
+							format!("h('{}', {}),", el.tag, format_attrs_json(&el.attrs, scoped_hash)),
+							Some(el.span),
+						);
 					} else {
-						buf.line_with_span(format!("h('{}', {}, [", el.tag, format_attrs_json(&el.attrs, scoped_hash)), Some(el.span));
+						buf.line_with_span(
+							format!("h('{}', {}, [", el.tag, format_attrs_json(&el.attrs, scoped_hash)),
+							Some(el.span),
+						);
 						buf.indent();
 						emit_nodes(&el.children, buf, target, scoped_hash, None);
 						buf.dedent();
@@ -194,7 +206,11 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 				} else if el.is_static && el.children.is_empty() {
 					buf.line_with_span(format!("__tmpl_{}(),", el.id), Some(el.span));
 				} else {
-					buf.line_with_span("(() => {", Some(el.span));
+					if let Some(p) = parent_var {
+						buf.line_with_span(format!("{}.appendChild((() => {{", p), Some(el.span));
+					} else {
+						buf.line_with_span("(() => {", Some(el.span));
+					}
 					buf.indent();
 					buf.line(format!("const _el = document.createElement('{}');", el.tag));
 
@@ -253,20 +269,26 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 								buf.line(format!("insert(_el, () => ({}));", rt.expression));
 							}
 							_ => {
-								emit_nodes(&[child.clone()], buf, target, scoped_hash, Some("_el"));
+								emit_nodes(std::slice::from_ref(child), buf, target, scoped_hash, Some("_el"));
 							}
 						}
 					}
 
 					buf.line("return _el;");
 					buf.dedent();
-					buf.line("})(),");
+					if parent_var.is_some() {
+						buf.line("})());");
+					} else {
+						buf.line("})(),");
+					}
 				}
 			}
 			IRNode::Component(comp) => emit_component(comp, buf, target, scoped_hash),
 			IRNode::Fragment(frag) => emit_nodes(&frag.children, buf, target, scoped_hash, parent_var),
 			IRNode::BlockIf(b) => {
-				if let Some(p) = parent_var && target != BuildTarget::Server {
+				if let Some(p) = parent_var
+					&& target != BuildTarget::Server
+				{
 					let anchor = format!("__anchor_{}", b.id);
 					buf.line(format!("const {} = document.createComment('if');", anchor));
 					buf.line(format!("{}.appendChild({});", p, anchor));
@@ -316,17 +338,25 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 					Some(idx) => format!("{}, {}", e.item_name, idx),
 					None => e.item_name.clone(),
 				};
-				if let Some(p) = parent_var && target != BuildTarget::Server {
+				if let Some(p) = parent_var
+					&& target != BuildTarget::Server
+				{
 					let anchor = format!("__anchor_{}", e.id);
 					buf.line(format!("const {} = document.createComment('each');", anchor));
 					buf.line(format!("{}.appendChild({});", p, anchor));
 					if let Some(key) = &e.key_name {
-						buf.line_with_span(format!(
-							"$each({}, () => ({}), ({}) => ({}), ({}) => [",
-							p, e.iterable, params, key, params
-						), Some(e.span));
+						buf.line_with_span(
+							format!(
+								"$each({}, () => ({}), ({}) => ({}), ({}) => [",
+								p, e.iterable, params, key, params
+							),
+							Some(e.span),
+						);
 					} else {
-						buf.line_with_span(format!("$each({}, () => ({}), null, ({}) => [", p, e.iterable, params), Some(e.span));
+						buf.line_with_span(
+							format!("$each({}, () => ({}), null, ({}) => [", p, e.iterable, params),
+							Some(e.span),
+						);
 					}
 					buf.indent();
 					emit_nodes(&e.body, buf, target, scoped_hash, None);
@@ -334,10 +364,10 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 					buf.line(format!("], {});", anchor));
 				} else if target == BuildTarget::Server {
 					if let Some(key) = &e.key_name {
-						buf.line_with_span(format!(
-							"$each(() => ({}), ({}) => ({}), ({}) => [",
-							e.iterable, params, key, params
-						), Some(e.span));
+						buf.line_with_span(
+							format!("$each(() => ({}), ({}) => ({}), ({}) => [", e.iterable, params, key, params),
+							Some(e.span),
+						);
 					} else {
 						buf.line_with_span(format!("$each(() => ({}), null, ({}) => [", e.iterable, params), Some(e.span));
 					}

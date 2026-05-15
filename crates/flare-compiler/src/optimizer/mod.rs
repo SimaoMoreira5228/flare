@@ -158,7 +158,7 @@ fn collapse_in_place(nodes: &mut Vec<IRNode>) -> u32 {
 
 	let mut i = 0;
 	while i + 1 < nodes.len() {
-		if let (IRNode::Text(l_val), IRNode::Text(_)) = (&nodes[i], &nodes[i + 1]) {
+		if let (IRNode::Text(_l_val), IRNode::Text(_)) = (&nodes[i], &nodes[i + 1]) {
 			let (lid, combined, combined_span) = match (&nodes[i], &nodes[i + 1]) {
 				(IRNode::Text(l), IRNode::Text(r)) => (
 					l.id,

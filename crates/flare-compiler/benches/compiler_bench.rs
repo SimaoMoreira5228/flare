@@ -56,7 +56,10 @@ fn bench_compiler(c: &mut Criterion) {
 	group.bench_function("compile_jsx", |b| {
 		let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
 		b.iter(|| {
-			let source = SourceFile::Jsx(jsx_source.to_string());
+			let source = SourceFile::Jsx {
+				path: "bench.jsx".to_string(),
+				content: jsx_source.to_string(),
+			};
 			compiler.compile(black_box(source)).unwrap()
 		});
 	});
@@ -64,7 +67,10 @@ fn bench_compiler(c: &mut Criterion) {
 	group.bench_function("compile_fl", |b| {
 		let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
 		b.iter(|| {
-			let source = SourceFile::Fl(fl_source.to_string());
+			let source = SourceFile::Fl {
+				path: "bench.fl".to_string(),
+				content: fl_source.to_string(),
+			};
 			compiler.compile(black_box(source)).unwrap()
 		});
 	});
@@ -72,7 +78,10 @@ fn bench_compiler(c: &mut Criterion) {
 	group.bench_function("compile_remote", |b| {
 		let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
 		b.iter(|| {
-			let source = SourceFile::Remote(remote_source.to_string());
+			let source = SourceFile::Remote {
+				path: "bench.ts".to_string(),
+				content: remote_source.to_string(),
+			};
 			compiler.compile(black_box(source)).unwrap()
 		});
 	});

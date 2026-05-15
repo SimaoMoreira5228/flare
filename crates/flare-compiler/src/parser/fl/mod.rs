@@ -18,10 +18,10 @@ pub fn parse_fl(source: &str) -> Result<ComponentIR> {
 	p.parse_all(source)
 }
 
-struct FlParser {
-	lowerer: JsxLower,
-	pos: usize,
-	chars: Vec<char>,
+pub struct FlParser {
+	pub lowerer: JsxLower,
+	pub pos: usize,
+	pub chars: Vec<char>,
 }
 
 impl FlParser {

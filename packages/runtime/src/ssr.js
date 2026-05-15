@@ -4,7 +4,7 @@ export function $if(condition, consequent, alternate) {
 	return fn ? fn() : [];
 }
 
-export function $each(iterable, keyFn, mapFn) {
+export function $each(iterable, _keyFn, mapFn) {
 	const items = iterable();
 	return items.flatMap((item, i) => mapFn(item, i));
 }

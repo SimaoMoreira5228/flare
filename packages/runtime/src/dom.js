@@ -9,7 +9,7 @@ export function template(html) {
 	const t = document.createElement("template");
 	t.innerHTML = html;
 	return () => {
-		if (hydration && hydration.claim) {
+		if (hydration?.claim) {
 			const node = hydration.claim();
 			if (node) return node;
 		}
@@ -18,7 +18,7 @@ export function template(html) {
 }
 
 export function insert(parent, accessor, anchor = null, initialNodes = null) {
-	if (hydration && hydration.register) {
+	if (hydration?.register) {
 		hydration.register(parent, accessor, anchor);
 		return;
 	}
@@ -137,7 +137,7 @@ export function $if(parent, condition, consequent, alternate, anchor) {
 			const fn = val ? consequent : alternate;
 			let nodes = fn ? fn() : [];
 			if (!Array.isArray(nodes)) nodes = [nodes];
-			
+
 			reconcileArrays(parent, currentNodes, nodes, anchor);
 			currentNodes = nodes;
 		});
@@ -206,7 +206,6 @@ export function $each(parent, iterable, keyFn, mapFn, anchor) {
 	});
 }
 
-
 export function mount(Component, target) {
 	const parent =
 		typeof target === "string" ? document.querySelector(target) : target;
@@ -233,7 +232,9 @@ export function hot(Component, id) {
 	if (HMR_DATA.has(id)) {
 		const data = HMR_DATA.get(id);
 		data.impl = Component;
-		data.instances.forEach((update) => update());
+		data.instances.forEach((update) => {
+			update();
+		});
 		return data.proxy;
 	}
 

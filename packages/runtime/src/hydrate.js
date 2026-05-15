@@ -1,4 +1,10 @@
-import { $signal, $derived, $effect, batch, root as createRoot } from "./signals.js";
+import {
+	$signal,
+	$derived,
+	$effect,
+	batch,
+	root as createRoot,
+} from "./signals.js";
 import { setHydrationContext, insert } from "./dom.js";
 
 export { $signal, $derived, $effect, batch };
@@ -20,19 +26,18 @@ export function hydrate(Component, opts = {}) {
 			false,
 		);
 
-		createRoot((cleanup) => {
+		createRoot((_cleanup) => {
 			setHydrationContext({
 				claim() {
 					// BUG: [BREAKING] Simplistic template claiming assumes the first element is the template root.
 					// This will fail for components that return multiple top-level elements or start with text.
 					return rootNode.firstElementChild;
 				},
-				register(parent, accessor, anchor) {
-					let marker;
-					while ((marker = walker.nextNode())) {
+				register(parent, accessor, _anchor) {
+					while (true) {
+						const marker = walker.nextNode();
+						if (!marker) break;
 						if (marker.nodeValue === "f:r") {
-							// Found a reactive region. 
-							// We need to skip to the end marker to find the current nodes.
 							const startMarker = marker;
 							let endMarker;
 							const nodes = [];
@@ -43,7 +48,6 @@ export function hydrate(Component, opts = {}) {
 							}
 							endMarker = curr;
 
-							// Attach the effect and takeover existing nodes
 							if (typeof accessor === "function") {
 								const currentHydration = hydration;
 								setHydrationContext(null);

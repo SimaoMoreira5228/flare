@@ -1,4 +1,5 @@
 use sourcemap::SourceMapBuilder;
+
 use crate::ir::Span;
 
 pub struct CodeBuffer {
@@ -8,7 +9,6 @@ pub struct CodeBuffer {
 	builder: SourceMapBuilder,
 	current_line: u32,
 	source_lines: Vec<usize>,
-	src_id: u32,
 }
 
 impl CodeBuffer {
@@ -31,7 +31,6 @@ impl CodeBuffer {
 			builder,
 			current_line: 0,
 			source_lines,
-			src_id,
 		}
 	}
 
@@ -50,15 +49,8 @@ impl CodeBuffer {
 
 		if let Some(s) = span {
 			let (src_line, src_col) = self.offset_to_line_col(s.start);
-			self.builder.add(
-				self.current_line,
-				indent.len() as u32,
-				src_line,
-				src_col,
-				None,
-				None,
-				false,
-			);
+			self.builder
+				.add(self.current_line, indent.len() as u32, src_line, src_col, None, None, false);
 		}
 
 		self.lines.push(full_line);

@@ -22,10 +22,7 @@ impl Parser<'_> {
 			lowerer.root.push(IRNode::Fragment(FragmentNode {
 				id: fid,
 				children,
-				span: Span {
-					start: 0,
-					end: self.pos,
-				},
+				span: Span { start: 0, end: self.pos },
 			}));
 		} else {
 			self.parse_jsx_element_deep(lowerer, None)?;
@@ -122,8 +119,7 @@ impl Parser<'_> {
 		self.parse_jsx_children(lowerer, &mut children, false)?;
 
 		let id = lowerer.next_id();
-		let is_static =
-			children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
+		let is_static = children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
 		let node = if is_component {
 			IRNode::Component(ComponentNode {
 				id,
