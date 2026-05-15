@@ -59,9 +59,20 @@ export function prerender(schema, fn) {
 	});
 }
 
+export function registerRemote(id, handler) {
+	const entry = handlers.get(handler.name);
+	if (entry) {
+		handlers.delete(handler.name);
+		handlers.set(id, entry);
+	} else {
+		handlers.set(id, { fn: handler, opts: { type: "unknown" } });
+	}
+}
+
 function register(name, fn, opts) {
-	handlers.set(name, { fn, opts });
-	return { name, ...opts };
+	const id = fn.stableId || name;
+	handlers.set(id, { fn, opts });
+	return { name: id, ...opts };
 }
 
 async function validateArgs(schema, arg) {

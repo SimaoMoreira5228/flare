@@ -1,103 +1,108 @@
-use std::io::{self, BufRead, Write};
+use std::io::Write;
+use tokio::io::{self, AsyncReadExt};
+use flare_compiler::codegen::BuildTarget;
 
-fn main() -> miette::Result<()> {
+#[tokio::main]
+async fn main() -> miette::Result<()> {
 	let args: Vec<String> = std::env::args().collect();
 	let mode = args.get(1).map(|s| s.as_str());
 
 	match mode {
-		Some("--watch-json") => run_watch_json(),
-		Some("--watch") => run_watch_legacy(),
+		Some("--watch-json") => run_watch_json().await,
 		_ => {
 			let path = args
 				.get(1)
-				.ok_or_else(|| miette::miette!("Usage: flare-dev <file> [--watch | --watch-json]"))?;
+				.ok_or_else(|| miette::miette!("Usage: flare-dev <file> [--watch-json]"))?;
 			let source = std::fs::read_to_string(path).map_err(|e| miette::miette!("Failed to read {path}: {e}"))?;
-			let output = compile_source(path, &source)?;
+			let output = compile_source(path, &source, BuildTarget::Client)?;
 			println!("{}", serde_json::to_string(&output).unwrap());
 			Ok(())
 		}
 	}
 }
 
-fn run_watch_json() -> miette::Result<()> {
-	eprintln!("flare-dev: JSON-line watch mode started");
-	let stdin = io::stdin();
-	for line in stdin.lock().lines() {
-		let line = line.map_err(|e| miette::miette!("stdin error: {e}"))?;
+#[derive(serde::Deserialize)]
+struct CompileRequest {
+	id: i64,
+	path: String,
+	code: String,
+	target: Option<String>,
+}
+
+async fn run_watch_json() -> miette::Result<()> {
+	let mut stdin = io::stdin();
+
+	loop {
+		let mut len_buf = [0u8; 4];
+		if let Err(_) = stdin.read_exact(&mut len_buf).await {
+			break;
+		}
+		let len = u32::from_be_bytes(len_buf) as usize;
+		let mut data = vec![0u8; len];
+		if let Err(e) = stdin.read_exact(&mut data).await {
+			eprintln!("flare-dev: error reading payload: {e}");
+			break;
+		}
+
+		let line = match String::from_utf8(data) {
+			Ok(s) => s,
+			Err(_) => continue,
+		};
+
 		if line == "exit" || line.is_empty() {
 			break;
 		}
-		if let Ok(msg) = serde_json::from_str::<serde_json::Value>(&line) {
-			let id = msg["id"].as_i64().unwrap_or(0);
-			let path = msg["path"].as_str().unwrap_or("");
-			let code = msg["code"].as_str().unwrap_or("");
 
-			match compile_source(path, code) {
-				Ok(json) => {
-					let resp = serde_json::json!({ "id": id, "js_code": json.js_code, "dts_code": json.dts_code, "css_code": json.css_code });
-					println!("{}", serde_json::to_string(&resp).unwrap());
-					let _ = io::stdout().flush();
-				}
-				Err(e) => {
-					let resp = serde_json::json!({ "id": id, "error": format!("{e:?}") });
-					println!("{}", serde_json::to_string(&resp).unwrap());
-					let _ = io::stdout().flush();
-				}
-			}
-		}
-	}
-	Ok(())
-}
-
-fn run_watch_legacy() -> miette::Result<()> {
-	eprintln!("flare-dev: legacy watch mode started");
-	let stdin = io::stdin();
-	for line in stdin.lock().lines() {
-		match line {
-			Ok(l) if l == "exit" => break,
-			Ok(l) if l.starts_with("compile:") => {
-				let rest = l.trim_start_matches("compile:");
-				let (path, code) = match rest.split_once('\x00') {
-					Some((p, c)) => (p, c.to_string()),
-					None => {
-						let p = rest;
-						let c = match std::fs::read_to_string(p) {
-							Ok(c) => c,
-							Err(e) => {
-								eprintln!("flare-dev error: failed to read {p}: {e}");
-								continue;
-							}
-						};
-						(p, c)
-					}
+		tokio::spawn(async move {
+			if let Ok(msg) = serde_json::from_str::<CompileRequest>(&line) {
+				let target = match msg.target.as_deref() {
+					Some("server") => BuildTarget::Server,
+					Some("test") => BuildTarget::Test,
+					_ => BuildTarget::Client,
 				};
 
-				match compile_source(path, &code) {
+				match compile_source(&msg.path, &msg.code, target) {
 					Ok(json) => {
-						println!("{}", serde_json::to_string(&json).unwrap_or_else(|_| "{}".to_string()));
-						let _ = io::stdout().flush();
+						let resp = serde_json::json!({
+							"id": msg.id,
+							"file_id": json.file_id,
+							"js_code": json.js_code,
+							"dts_code": json.dts_code,
+							"css_code": json.css_code
+						});
+						send_response(resp);
 					}
-					Err(e) => eprintln!("flare-dev error: {e:?}"),
+					Err(e) => {
+						let resp = serde_json::json!({ "id": msg.id, "error": format!("{e:?}") });
+						send_response(resp);
+					}
 				}
 			}
-			Ok(_) => {}
-			Err(e) => eprintln!("flare-dev: read error: {e}"),
-		}
+		});
 	}
 	Ok(())
 }
 
-fn compile_source(path: &str, source: &str) -> miette::Result<flare_compiler::codegen::CodegenOutput> {
+fn send_response(resp: serde_json::Value) {
+	let s = serde_json::to_string(&resp).unwrap();
+	let len = s.len() as u32;
+	let mut stdout = std::io::stdout();
+	let _ = stdout.write_all(&len.to_be_bytes());
+	let _ = stdout.write_all(s.as_bytes());
+	let _ = stdout.flush();
+}
+
+fn compile_source(path: &str, source: &str, target: BuildTarget) -> miette::Result<flare_compiler::codegen::CodegenOutput> {
 	let source_file = if path.ends_with(".remote.ts") {
-		flare_compiler::parser::SourceFile::Remote(source.to_string())
+		flare_compiler::parser::SourceFile::Remote { path: path.to_string(), content: source.to_string() }
 	} else if path.ends_with(".fl") {
-		flare_compiler::parser::SourceFile::Fl(source.to_string())
+		flare_compiler::parser::SourceFile::Fl { path: path.to_string(), content: source.to_string() }
 	} else {
-		flare_compiler::parser::SourceFile::Jsx(source.to_string())
+		flare_compiler::parser::SourceFile::Jsx { path: path.to_string(), content: source.to_string() }
 	};
 
 	flare_compiler::Compiler::new()
-		.target(flare_compiler::codegen::BuildTarget::Client)
+		.target(target)
 		.compile(source_file)
 		.map_err(|e| miette::miette!("{e}"))
 }

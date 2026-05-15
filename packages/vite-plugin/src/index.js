@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function findCompiler() {
+	// TODO: [BREAKING] Hardcoded paths to compiler are brittle. Should support a configurable path via vite config and fallback to a global binary or an environment variable.
 	const root = resolve(__dirname, "../../..");
 	const candidates = [
 		`${root}/target/release/flare-dev`,
@@ -21,11 +22,13 @@ const FLARE_EXTENSIONS = [".jsx", ".tsx", ".fl", ".remote.ts"];
 
 export default function flarePlugin(opts = {}) {
 	const compilerPath = opts.compilerPath || findCompiler();
-	let compilerProcess = null;
 	const pending = new Map();
+	const STYLES = new Map();
 	let reqId = 0;
+	let config = null;
 
 	function spawnCompiler() {
+		// WARN: [BREAKING] Spawning a persistent compiler process per dev server is okay for local dev, but doesn't scale to production builds or multi-project monorepos. We should move towards a proper worker-based or WASM-compiled architecture for the compiler.
 		if (compilerProcess) return compilerProcess;
 		if (!compilerPath) return null;
 
@@ -41,24 +44,26 @@ export default function flarePlugin(opts = {}) {
 			pending.clear();
 		});
 
-		let buffer = "";
+		let buffer = Buffer.alloc(0);
 		proc.stdout.on("data", (data) => {
-			buffer += data.toString();
-			let idx = buffer.indexOf("\n");
-			while (idx !== -1) {
-				const line = buffer.slice(0, idx);
-				buffer = buffer.slice(idx + 1);
-				idx = buffer.indexOf("\n");
-				if (!line.trim()) continue;
-				try {
-					const msg = JSON.parse(line);
-					const { resolve } = pending.get(msg.id) || {};
-					if (resolve) {
-						pending.delete(msg.id);
-						resolve(msg);
+			buffer = Buffer.concat([buffer, data]);
+			while (buffer.length >= 4) {
+				const len = buffer.readUInt32BE(0);
+				if (buffer.length >= 4 + len) {
+					const payload = buffer.slice(4, 4 + len).toString();
+					buffer = buffer.slice(4 + len);
+					try {
+						const msg = JSON.parse(payload);
+						const { resolve } = pending.get(msg.id) || {};
+						if (resolve) {
+							pending.delete(msg.id);
+							resolve(msg);
+						}
+					} catch (e) {
+						// logs or errors
 					}
-				} catch {
-					// non-JSON output (e.g., log messages) — ignore
+				} else {
+					break;
 				}
 			}
 		});
@@ -71,40 +76,80 @@ export default function flarePlugin(opts = {}) {
 		name: "@flare/vite-plugin",
 		enforce: "pre",
 
+		configResolved(c) {
+			config = c;
+		},
+
 		buildStart() {
 			spawnCompiler();
 		},
 
-		async transform(code, id) {
+		resolveId(id) {
+			if (id.startsWith("\0virtual:flare-style:")) return id;
+		},
+
+		load(id) {
+			if (id.startsWith("\0virtual:flare-style:")) {
+				return STYLES.get(id) || "";
+			}
+		},
+
+		async transform(code, id, options) {
 			const ext = extname(id);
 			if (!FLARE_EXTENSIONS.includes(ext)) return null;
 
+			const ssr = !!options?.ssr;
+			const target = ssr ? "server" : "client";
+
 			const proc = spawnCompiler();
 			if (!proc) {
+				// FIXME: [BREAKING] Every transformation sends a full string over stdin/stdout. This is slow for large codebases. Should use shared buffers or at least a binary protocol instead of JSON-over-JSON-string.
 				console.warn(`[flare] Compiler not found at ${compilerPath}`);
 				return {
-					code: `// Flare: compiler not found
-export default function Component() { return [] }`,
+					code: `// Flare: compiler not found\nexport default function Component() { return [] }`,
 					map: null,
 				};
 			}
 
 			const idVal = ++reqId;
-			return new Promise((resolve, reject) => {
+			const result = await new Promise((resolve, reject) => {
 				pending.set(idVal, { resolve, reject });
-				const msg = JSON.stringify({ id: idVal, path: id, code });
-				proc.stdin.write(`${msg}\n`);
-			}).then((result) => ({
-				code: result.js_code,
-				map: null,
-			}));
-		},
+				const msg = JSON.stringify({ id: idVal, path: id, code, target });
+				const buf = Buffer.from(msg);
+				const lenBuf = Buffer.alloc(4);
+				lenBuf.writeUInt32BE(buf.length);
+				proc.stdin.write(lenBuf);
+				proc.stdin.write(buf);
+			});
 
-		handleHotUpdate(ctx) {
-			const ext = extname(ctx.file);
-			if (FLARE_EXTENSIONS.includes(ext)) {
-				ctx.server.ws.send({ type: "full-reload", path: "*" });
+			let js = result.js_code;
+
+			if (result.css_code) {
+				const virtualId = `\0virtual:flare-style:${result.file_id}.css`;
+				STYLES.set(virtualId, result.css_code);
+				js = `import ${JSON.stringify(virtualId)};\n${js}`;
 			}
+
+			if (
+				!ssr &&
+				config?.command === "serve" &&
+				(id.endsWith(".fl") || id.endsWith(".jsx") || id.endsWith(".tsx"))
+			) {
+				js = `
+import { hot as __hot } from "@flare/runtime/client";
+${js.replace("export default function", "const __Component = function")}
+export default __hot(__Component, ${JSON.stringify(id)});
+
+if (import.meta.hot) {
+	import.meta.hot.accept();
+}
+`;
+			}
+
+			return {
+				code: js,
+				map: null,
+			};
 		},
 	};
 }

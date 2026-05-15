@@ -8,3 +8,4 @@ flare-compiler = { path = "../flare-compiler" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 miette = { version = "7", features = ["fancy-no-backtrace"] }
+tokio = { version = "1", features = ["full"] }

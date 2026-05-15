@@ -26,12 +26,14 @@ impl BuildTarget {
 
 #[derive(serde::Serialize)]
 pub struct CodegenOutput {
+	pub file_id: String,
 	pub js_code: String,
 	pub dts_code: Option<String>,
 	pub css_code: Option<String>,
 }
 
-pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
+pub fn codegen(opt: OptimizedIR, target: BuildTarget, path: &str) -> Result<CodegenOutput> {
+	let file_id = hash_string(path);
 	let component = &opt.component;
 	let mut buf = CodeBuffer::new();
 
@@ -105,13 +107,23 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 	buf.line_raw("}");
 
 	let dts = types::generate_types(component);
+	// TODO: [BREAKING] CSS is currently returned as a string in the JS output object. For production, we need to extract this into actual .css files or inject it via Vite's CSS handling to allow for minification and hashing.
 	let css = emit_scoped_css(component);
 
 	Ok(CodegenOutput {
+		file_id,
 		js_code: buf.into_string(),
 		dts_code: dts,
 		css_code: css,
 	})
+}
+
+fn hash_string(s: &str) -> String {
+	use std::collections::hash_map::DefaultHasher;
+	use std::hash::{Hash, Hasher};
+	let mut hasher = DefaultHasher::new();
+	s.hash(&mut hasher);
+	format!("{:x}", hasher.finish())
 }
 
 fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scoped_hash: Option<&str>) {

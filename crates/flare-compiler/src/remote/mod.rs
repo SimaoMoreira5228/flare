@@ -6,6 +6,7 @@ use serde::Serialize;
 #[derive(Debug, Serialize)]
 pub struct RemoteFunction {
 	pub name: String,
+	pub stable_id: String,
 	pub fn_type: RemoteFnType,
 	pub schema: Option<String>,
 }
@@ -26,8 +27,9 @@ pub struct RemoteCodegen {
 	pub type_declarations: String,
 }
 
-pub fn parse_remote(source: &str) -> Result<Vec<RemoteFunction>> {
+pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 	let mut functions = Vec::new();
+	let path_hash = hash_string(path);
 	let chars: Vec<char> = source.chars().collect();
 	let len = chars.len();
 	let mut pos = 0;
@@ -99,6 +101,7 @@ pub fn parse_remote(source: &str) -> Result<Vec<RemoteFunction>> {
 		let _handler = extract_handler_body(source, &chars, name.as_str()).unwrap_or_default();
 
 		functions.push(RemoteFunction {
+			stable_id: format!("{}_{}", path_hash, name),
 			name,
 			fn_type: fn_type.unwrap(),
 			schema,
@@ -215,12 +218,27 @@ pub fn generate_client_wrappers(functions: &[RemoteFunction]) -> String {
 		};
 		out.push_str(&format!("export const {} = {}(async (...args) => {{\n", f.name, remote_fn));
 		out.push_str(&format!(
+			"  // fetch: /_flare/remote/{}\n",
+			f.stable_id
+		));
+		out.push_str(&format!(
 			"  throw new Error('{} is server-only — client wrapper must be called via fetch');\n",
 			f.name
 		));
-		out.push_str("});\n\n");
+		out.push_str("});\n");
+		out.push_str(&format!("{}.stableId = {:?};\n\n", f.name, f.stable_id));
 	}
 
+	out
+}
+
+pub fn generate_server_registrations(functions: &[RemoteFunction]) -> String {
+	let mut out = String::new();
+	out.push_str("\n\n// Flare Remote Registrations\n");
+	out.push_str("import { registerRemote } from '@flare/server/remote';\n");
+	for f in functions {
+		out.push_str(&format!("registerRemote({:?}, {});\n", f.stable_id, f.name));
+	}
 	out
 }
 
@@ -262,6 +280,14 @@ fn skip_ws(chars: &[char], pos: &mut usize) {
 	while *pos < chars.len() && (chars[*pos] == ' ' || chars[*pos] == '\t' || chars[*pos] == '\n') {
 		*pos += 1;
 	}
+}
+
+fn hash_string(s: &str) -> String {
+	use std::collections::hash_map::DefaultHasher;
+	use std::hash::{Hash, Hasher};
+	let mut hasher = DefaultHasher::new();
+	s.hash(&mut hasher);
+	format!("{:x}", hasher.finish())
 }
 
 #[cfg(test)]

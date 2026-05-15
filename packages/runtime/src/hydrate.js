@@ -12,6 +12,7 @@ export function hydrate(Component, opts = {}) {
 
 	const render = () => {
 		const root = document.querySelector(`[data-flare-island="${name}"]`);
+		// HACK: [BREAKING] "Hydration" is currently just client-side re-rendering. This destroys any existing DOM, losing input focus, scroll position, and causing a layout shift. True hydration must attach to existing nodes.
 		if (root) root.innerHTML = "";
 		const parent = root || document.body;
 		const result = Component(props || {});

@@ -9,14 +9,14 @@ export function query(schema, fn) {
 
 	const remote = async (...args) => {
 		if (typeof document === "undefined") return fn(...args);
-
-		const key = JSON.stringify(args);
+		const key = stableHash(args);
 		const cached = cache.get(key);
 		if (cached && !cached.stale) return cached.value;
 		if (inflight.has(key)) return inflight.get(key);
 
 		const promise = (async () => {
-			const res = await fetch(`/_flare/remote/${remote.name}`, {
+			const endpoint = remote.stableId || remote.name;
+			const res = await fetch(`/_flare/remote/${endpoint}`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ args, type: "query" }),
@@ -33,13 +33,13 @@ export function query(schema, fn) {
 	};
 
 	remote.refresh = (...args) => {
-		const key = JSON.stringify(args);
+		const key = stableHash(args);
 		cache.delete(key);
 		return remote(...args);
 	};
 
 	remote.invalidate = (...args) => {
-		const key = JSON.stringify(args);
+		const key = stableHash(args);
 		const entry = cache.get(key);
 		if (entry) entry.stale = true;
 	};
@@ -60,7 +60,8 @@ export function queryLive(schema, fn) {
 			return;
 		}
 
-		const res = await fetch(`/_flare/remote/${remote.name}`, {
+		const endpoint = remote.stableId || remote.name;
+		const res = await fetch(`/_flare/remote/${endpoint}`, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -85,6 +86,7 @@ export function queryLive(schema, fn) {
 
 				for (const line of lines) {
 					if (line.startsWith("data: ")) {
+						// SAFETY: [BREAKING] No validation of incoming SSE data. Malformed or malicious server responses can crash the client.
 						yield JSON.parse(line.slice(6));
 					}
 				}
@@ -107,7 +109,8 @@ export function command(schema, fn) {
 	const remote = async (...args) => {
 		if (typeof document === "undefined") return fn(...args);
 
-		const res = await fetch(`/_flare/remote/${remote.name}`, {
+		const endpoint = remote.stableId || remote.name;
+		const res = await fetch(`/_flare/remote/${endpoint}`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ args, type: "command" }),
@@ -131,7 +134,8 @@ export function form(schema, fn) {
 			return fn(Object.fromEntries(formData));
 		}
 
-		const res = await fetch(`/_flare/remote/${action.name}`, {
+		const endpoint = action.stableId || action.name;
+		const res = await fetch(`/_flare/remote/${endpoint}`, {
 			method: "POST",
 			body: formData,
 		});
@@ -141,4 +145,19 @@ export function form(schema, fn) {
 
 	action.name = fn.name || "anonymous";
 	return action;
+}
+
+function stableHash(obj) {
+	const str = JSON.stringify(obj, (_, v) => {
+		if (v && typeof v === "object" && !Array.isArray(v)) {
+			return Object.keys(v)
+				.sort()
+				.reduce((acc, key) => {
+					acc[key] = v[key];
+					return acc;
+				}, {});
+		}
+		return v;
+	});
+	return str;
 }

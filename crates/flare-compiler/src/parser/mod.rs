@@ -7,15 +7,15 @@ use miette::Result;
 use crate::ir::ComponentIR;
 
 pub enum SourceFile {
-	Jsx(String),
-	Fl(String),
-	Remote(String),
+	Jsx { path: String, content: String },
+	Fl { path: String, content: String },
+	Remote { path: String, content: String },
 }
 
 pub fn parse(source: SourceFile) -> Result<ComponentIR> {
 	match source {
-		SourceFile::Jsx(input) => jsx::parse_jsx(&input),
-		SourceFile::Fl(input) => fl::parse_fl(&input),
-		SourceFile::Remote(_) => panic!("Remote files use compile_remote, not parse"),
+		SourceFile::Jsx { content, .. } => jsx::parse_jsx(&content),
+		SourceFile::Fl { content, .. } => fl::parse_fl(&content),
+		SourceFile::Remote { .. } => panic!("Remote files use compile_remote, not parse"),
 	}
 }

@@ -197,3 +197,70 @@ export function mount(Component, target) {
 export function renderComponent() {
 	throw new Error("renderComponent is server-only");
 }
+
+const HMR_DATA = new Map();
+
+export function hot(Component, id) {
+	if (HMR_DATA.has(id)) {
+		const data = HMR_DATA.get(id);
+		data.impl = Component;
+		data.instances.forEach((update) => update());
+		return data.proxy;
+	}
+
+	const data = {
+		impl: Component,
+		instances: new Set(),
+		proxy: null,
+	};
+
+	data.proxy = function HMRProxy(props) {
+		const start = document.createComment(`hmr-start:${id}`);
+		const end = document.createComment(`hmr-end:${id}`);
+		let currentNodes = [];
+
+		const update = () => {
+			const val = data.impl(props);
+			const newNodes = [];
+			const flatten = (v) => {
+				if (v == null) return;
+				if (Array.isArray(v)) {
+					for (const item of v) flatten(item);
+				} else if (v instanceof Node) {
+					newNodes.push(v);
+				} else {
+					newNodes.push(document.createTextNode(String(v)));
+				}
+			};
+			flatten(val);
+
+			const parent = start.parentNode;
+			if (parent) {
+				reconcileArrays(parent, currentNodes, newNodes, end);
+				currentNodes = newNodes;
+			}
+		};
+
+		data.instances.add(update);
+
+		const initial = data.impl(props);
+		const initialNodes = [];
+		const flattenInitial = (v) => {
+			if (v == null) return;
+			if (Array.isArray(v)) {
+				for (const item of v) flattenInitial(item);
+			} else if (v instanceof Node) {
+				initialNodes.push(v);
+			} else {
+				initialNodes.push(document.createTextNode(String(v)));
+			}
+		};
+		flattenInitial(initial);
+		currentNodes = initialNodes;
+
+		return [start, ...initialNodes, end];
+	};
+
+	HMR_DATA.set(id, data);
+	return data.proxy;
+}
