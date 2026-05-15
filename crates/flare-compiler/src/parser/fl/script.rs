@@ -47,8 +47,10 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 			return Ok(());
 		}
 
-		if parser.starts_with("let ") || parser.starts_with("let\t") {
-			for _ in 0..4 {
+		if parser.starts_with("let ") || parser.starts_with("let\t") ||
+		   parser.starts_with("const ") || parser.starts_with("const\t") ||
+		   parser.starts_with("var ") || parser.starts_with("var\t") {
+			while parser.peek().map(|c| !c.is_whitespace()).unwrap_or(false) {
 				parser.advance();
 			}
 			parser.skip_ws();

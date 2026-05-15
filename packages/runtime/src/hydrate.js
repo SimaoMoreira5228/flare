@@ -1,27 +1,66 @@
-import { signal, derived, effect, batch } from "./signals.js";
+import { $signal, $derived, $effect, batch, root as createRoot } from "./signals.js";
+import { setHydrationContext, insert } from "./dom.js";
 
-export { signal, derived, effect, batch };
+export { $signal, $derived, $effect, batch };
 
 let islandId = 0;
 
-// HACK: hydration currently clears server DOM and re-renders client-side.
-// True hydration (attach events to existing DOM) requires per-node effect targeting.
 export function hydrate(Component, opts = {}) {
 	const { client, props } = opts;
 	const name = opts.id || Component.name || `island_${islandId++}`;
 
 	const render = () => {
-		const root = document.querySelector(`[data-flare-island="${name}"]`);
-		// HACK: [BREAKING] "Hydration" is currently just client-side re-rendering. This destroys any existing DOM, losing input focus, scroll position, and causing a layout shift. True hydration must attach to existing nodes.
-		if (root) root.innerHTML = "";
-		const parent = root || document.body;
-		const result = Component(props || {});
-		if (Array.isArray(result)) {
-			for (const child of result) {
-				if (child instanceof Node) parent.appendChild(child);
-			}
-		}
-		if (root) root.setAttribute("data-flare-hydrated", "");
+		const rootNode = document.querySelector(`[data-flare-island="${name}"]`);
+		if (!rootNode) return;
+
+		const walker = document.createTreeWalker(
+			rootNode,
+			NodeFilter.SHOW_COMMENT,
+			null,
+			false,
+		);
+
+		createRoot((cleanup) => {
+			setHydrationContext({
+				claim() {
+					// BUG: [BREAKING] Simplistic template claiming assumes the first element is the template root.
+					// This will fail for components that return multiple top-level elements or start with text.
+					return rootNode.firstElementChild;
+				},
+				register(parent, accessor, anchor) {
+					let marker;
+					while ((marker = walker.nextNode())) {
+						if (marker.nodeValue === "f:r") {
+							// Found a reactive region. 
+							// We need to skip to the end marker to find the current nodes.
+							const startMarker = marker;
+							let endMarker;
+							const nodes = [];
+							let curr = startMarker.nextSibling;
+							while (curr && curr.nodeValue !== "/f:r") {
+								nodes.push(curr);
+								curr = curr.nextSibling;
+							}
+							endMarker = curr;
+
+							// Attach the effect and takeover existing nodes
+							if (typeof accessor === "function") {
+								const currentHydration = hydration;
+								setHydrationContext(null);
+								insert(parent, accessor, endMarker, nodes);
+								setHydrationContext(currentHydration);
+							}
+							return;
+						}
+					}
+				},
+			});
+
+			Component(props || {});
+			setHydrationContext(null);
+		});
+
+		rootNode.setAttribute("data-flare-hydrated", "");
 	};
 
 	switch (client) {

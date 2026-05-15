@@ -9,6 +9,9 @@ use codegen::{BuildTarget, CodegenOutput};
 use miette::Result;
 use parser::SourceFile;
 
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+
 #[derive(Debug, Clone)]
 pub struct Compiler {
 	target: BuildTarget,
@@ -69,6 +72,7 @@ impl Compiler {
 				Ok(CodegenOutput {
 					file_id,
 					js_code,
+					js_map: None,
 					dts_code,
 					css_code: None,
 				})
@@ -77,7 +81,52 @@ impl Compiler {
 	}
 
 	pub fn compile_all(&self, sources: Vec<SourceFile>) -> Vec<Result<CodegenOutput>> {
-		use rayon::prelude::*;
-		sources.into_par_iter().map(|s| self.compile(s)).collect()
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			use rayon::prelude::*;
+			sources.into_par_iter().map(|s| self.compile(s)).collect()
+		}
+		#[cfg(target_arch = "wasm32")]
+		{
+			sources.into_iter().map(|s| self.compile(s)).collect()
+		}
 	}
 }
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub fn compile_wasm(
+	source_type: &str,
+	path: &str,
+	content: &str,
+	target: &str,
+	optimize: bool,
+) -> core::result::Result<String, String> {
+	let build_target = match target {
+		"server" => BuildTarget::Server,
+		"test" => BuildTarget::Test,
+		_ => BuildTarget::Client,
+	};
+
+	let source_file = match source_type {
+		"jsx" => SourceFile::Jsx {
+			path: path.into(),
+			content: content.into(),
+		},
+		"fl" => SourceFile::Fl {
+			path: path.into(),
+			content: content.into(),
+		},
+		"remote" => SourceFile::Remote {
+			path: path.into(),
+			content: content.into(),
+		},
+		_ => return Err("Invalid source type".into()),
+	};
+
+	let compiler = Compiler::new().target(build_target).optimize(optimize);
+	let result = compiler.compile(source_file).map_err(|e| format!("{:?}", e))?;
+
+	serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+

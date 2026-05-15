@@ -30,11 +30,13 @@ document.addEventListener("DOMContentLoaded", function() {
 }
 
 export function renderPage(Component, props = {}, opts = {}) {
+	// SAFETY: [BREAKING] The nonce should be cryptographically secure and rotated per request. Current impl relies on user-provided opts, but we should enforce auto-generation in production adapters.
 	const nonceAttr = opts.nonce ? ` nonce="${opts.nonce}"` : "";
 	return new ReadableStream({
 		async start(controller) {
 			try {
 				const vnodes = Component(props);
+				// FIXME: [BREAKING] No timeout handling for SSR streams. A hanging signal or async generator can hang the entire HTTP response indefinitely. Need a global SSR timeout (e.g. 5-10s).
 				for await (const chunk of renderComponent(() => vnodes, {})) {
 					controller.enqueue(new TextEncoder().encode(chunk));
 				}
@@ -102,8 +104,10 @@ if (document.startViewTransition) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(title)}</title>
 <meta name="view-transition" content="same-origin">
+<meta name="flare-csrf" content="${opts.csrf || ""}">
 ${transitionInline}
 ${getDeferredInline(nonce)}
+<script${n}>window.__flare_csrf = "${opts.csrf || ""}";</script>
 </head>
 <body>
 <div id="app">`;

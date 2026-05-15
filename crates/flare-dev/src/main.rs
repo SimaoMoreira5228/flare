@@ -67,6 +67,7 @@ async fn run_watch_json() -> miette::Result<()> {
 							"id": msg.id,
 							"file_id": json.file_id,
 							"js_code": json.js_code,
+							"js_map": json.js_map,
 							"dts_code": json.dts_code,
 							"css_code": json.css_code
 						});

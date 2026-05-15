@@ -2,6 +2,21 @@ use serde::{Deserialize, Serialize};
 
 pub type NodeId = u32;
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq)]
+pub struct Span {
+	pub start: usize,
+	pub end: usize,
+}
+
+impl From<(usize, usize)> for Span {
+	fn from(val: (usize, usize)) -> Self {
+		Self {
+			start: val.0,
+			end: val.1,
+		}
+	}
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentIR {
 	pub id: String,
@@ -63,12 +78,14 @@ pub struct ElementNode {
 	pub attrs: Vec<Attribute>,
 	pub children: Vec<IRNode>,
 	pub is_static: bool,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TextNode {
 	pub id: NodeId,
 	pub value: String,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +93,7 @@ pub struct ReactiveTextNode {
 	pub id: NodeId,
 	pub expression: String,
 	pub dependencies: Vec<NodeId>,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +103,7 @@ pub struct ComponentNode {
 	pub props: Vec<PropAssignment>,
 	pub children: Vec<IRNode>,
 	pub client_directive: Option<ClientDirective>,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +111,7 @@ pub struct SlotNode {
 	pub id: NodeId,
 	pub name: Option<String>,
 	pub fallback: Vec<IRNode>,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +121,7 @@ pub struct BlockIf {
 	pub dependencies: Vec<NodeId>,
 	pub consequent: Vec<IRNode>,
 	pub alternate: Vec<IRNode>,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,12 +133,14 @@ pub struct BlockEach {
 	pub key_name: Option<String>,
 	pub dependencies: Vec<NodeId>,
 	pub body: Vec<IRNode>,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FragmentNode {
 	pub id: NodeId,
 	pub children: Vec<IRNode>,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

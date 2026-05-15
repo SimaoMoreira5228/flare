@@ -1,5 +1,5 @@
-export { signal, derived, effect, batch, $if, $each } from "./signals.js";
-export { h, text, mount } from "./dom.js";
+export { $signal, $derived, $effect, batch } from "./signals.js";
+export { h, text, mount, $if, $each, hot } from "./dom.js";
 export { hydrate } from "./hydrate.js";
 export {
 	initDeferredResolver,

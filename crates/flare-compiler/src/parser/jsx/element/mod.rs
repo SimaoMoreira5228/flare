@@ -19,7 +19,14 @@ impl Parser<'_> {
 			let mut children = Vec::new();
 			self.parse_jsx_children(lowerer, &mut children, true)?;
 			let fid = lowerer.next_id();
-			lowerer.root.push(IRNode::Fragment(FragmentNode { id: fid, children }));
+			lowerer.root.push(IRNode::Fragment(FragmentNode {
+				id: fid,
+				children,
+				span: Span {
+					start: 0,
+					end: self.pos,
+				},
+			}));
 		} else {
 			self.parse_jsx_element_deep(lowerer, None)?;
 		}
@@ -31,6 +38,7 @@ impl Parser<'_> {
 		lowerer: &mut JsxLower,
 		parent_children: Option<&mut Vec<IRNode>>,
 	) -> Result<()> {
+		let start_pos = self.pos;
 		self.expect_char('<')?;
 		self.skip_ws();
 		let mut tag = self.read_jsx_tag_name();
@@ -62,6 +70,10 @@ impl Parser<'_> {
 							props,
 							children: Vec::new(),
 							client_directive,
+							span: Span {
+								start: start_pos,
+								end: self.pos,
+							},
 						})
 					} else {
 						IRNode::Element(ElementNode {
@@ -70,6 +82,10 @@ impl Parser<'_> {
 							attrs,
 							children: Vec::new(),
 							is_static: true,
+							span: Span {
+								start: start_pos,
+								end: self.pos,
+							},
 						})
 					};
 					push_node(node, parent_children, lowerer);
@@ -106,7 +122,8 @@ impl Parser<'_> {
 		self.parse_jsx_children(lowerer, &mut children, false)?;
 
 		let id = lowerer.next_id();
-		let is_static = children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
+		let is_static =
+			children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
 		let node = if is_component {
 			IRNode::Component(ComponentNode {
 				id,
@@ -114,6 +131,10 @@ impl Parser<'_> {
 				props,
 				children,
 				client_directive,
+				span: Span {
+					start: start_pos,
+					end: self.pos,
+				},
 			})
 		} else {
 			IRNode::Element(ElementNode {
@@ -122,6 +143,10 @@ impl Parser<'_> {
 				attrs,
 				children,
 				is_static,
+				span: Span {
+					start: start_pos,
+					end: self.pos,
+				},
 			})
 		};
 		push_node(node, parent_children, lowerer);

@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateManifest } from "./manifest.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -86,11 +87,26 @@ export default function flarePlugin(opts = {}) {
 
 		resolveId(id) {
 			if (id.startsWith("\0virtual:flare-style:")) return id;
+			if (id === "virtual:flare-manifest") return "\0virtual:flare-manifest";
 		},
 
 		load(id) {
 			if (id.startsWith("\0virtual:flare-style:")) {
 				return STYLES.get(id) || "";
+			}
+			if (id === "\0virtual:flare-manifest") {
+				const routesDir = join(config.root, "src/routes");
+				const manifest = generateManifest(routesDir);
+				let code = "export const manifest = [\n";
+				for (const route of manifest) {
+					code += `  {
+    path: ${JSON.stringify(route.path)},
+    kind: ${JSON.stringify(route.kind)},
+    loadComponent: () => import(${JSON.stringify(route.file)}),
+  },\n`;
+				}
+				code += "];\n";
+				return code;
 			}
 		},
 
@@ -136,7 +152,7 @@ export default function flarePlugin(opts = {}) {
 				(id.endsWith(".fl") || id.endsWith(".jsx") || id.endsWith(".tsx"))
 			) {
 				js = `
-import { hot as __hot } from "@flare/runtime/client";
+import { hot as __hot } from "@flare/runtime";
 ${js.replace("export default function", "const __Component = function")}
 export default __hot(__Component, ${JSON.stringify(id)});
 
@@ -148,7 +164,7 @@ if (import.meta.hot) {
 
 			return {
 				code: js,
-				map: null,
+				map: result.js_map ? JSON.parse(result.js_map) : null,
 			};
 		},
 	};

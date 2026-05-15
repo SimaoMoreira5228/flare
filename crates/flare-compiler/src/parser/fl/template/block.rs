@@ -5,15 +5,20 @@ use crate::parser::lex;
 pub(super) fn parse_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<(), miette::Report> {
 	parser.advance();
 	parser.advance();
+	let start_pos = parser.pos - 2;
 	let kind = parser.read_ident();
 	match kind.as_str() {
-		"if" => parse_if_block(parser, parent_children),
-		"each" => parse_each_block(parser, parent_children),
+		"if" => parse_if_block(parser, parent_children, start_pos),
+		"each" => parse_each_block(parser, parent_children, start_pos),
 		_ => Err(miette::miette!("Unknown block type: {kind}")),
 	}
 }
 
-fn parse_if_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<(), miette::Report> {
+fn parse_if_block(
+	parser: &mut FlParser,
+	parent_children: Option<&mut Vec<IRNode>>,
+	start_pos: usize,
+) -> Result<(), miette::Report> {
 	parser.skip_ws();
 	let mut condition = String::new();
 	while parser.peek().is_some() && parser.peek() != Some('}') {
@@ -47,12 +52,20 @@ fn parse_if_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode
 			dependencies: Vec::new(),
 			consequent,
 			alternate,
+			span: Span {
+				start: start_pos,
+				end: parser.pos,
+			},
 		}),
 	);
 	Ok(())
 }
 
-fn parse_each_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<(), miette::Report> {
+fn parse_each_block(
+	parser: &mut FlParser,
+	parent_children: Option<&mut Vec<IRNode>>,
+	start_pos: usize,
+) -> Result<(), miette::Report> {
 	let mut iterable = String::new();
 	while parser.peek().is_some() && parser.peek() != Some('}') && !parser.starts_with("as ") {
 		iterable.push(parser.advance().unwrap());
@@ -98,6 +111,10 @@ fn parse_each_block(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNo
 			key_name,
 			dependencies: Vec::new(),
 			body,
+			span: Span {
+				start: start_pos,
+				end: parser.pos,
+			},
 		}),
 	);
 	Ok(())

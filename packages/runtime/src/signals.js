@@ -33,7 +33,7 @@ export function root(fn) {
 	}
 }
 
-export function signal(initial) {
+export function $signal(initial) {
 	let value = initial;
 	const subs = new Set();
 
@@ -62,7 +62,7 @@ export function signal(initial) {
 	return read;
 }
 
-export function derived(fn) {
+export function $derived(fn) {
 	let value;
 	const subs = new Set();
 
@@ -122,7 +122,7 @@ export function derived(fn) {
 	return read;
 }
 
-export function effect(fn) {
+export function $effect(fn) {
 	let cleanup = null;
 
 	const eff = {

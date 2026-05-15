@@ -123,10 +123,84 @@ export async function dispatchRemote(name, args) {
 	}
 }
 
+export async function handleRemote(request) {
+	const url = new URL(request.url);
+	if (!url.pathname.startsWith("/_flare/remote/")) return null;
+	const name = url.pathname.slice(15);
+	if (!name || name.includes("/")) return null;
+
+	const origin = request.headers.get("origin");
+	const host = request.headers.get("host");
+	if (origin && host && !origin.includes(host)) {
+		return new Response(JSON.stringify({ error: "Security Violation: Invalid Origin" }), {
+			status: 403,
+			headers: { "Content-Type": "application/json" },
+		});
+	}
+
+	const csrfToken = request.headers.get("x-flare-csrf");
+	if (!csrfToken) {
+		return new Response(JSON.stringify({ error: "Security Violation: Missing CSRF Token" }), {
+			status: 403,
+			headers: { "Content-Type": "application/json" },
+		});
+	}
+
+	try {
+		const body = await request.json();
+		const result = await dispatchRemote(name, body.args || []);
+		
+		if (result.isStream) {
+			const { readable, writable } = new TransformStream();
+			const writer = writable.getWriter();
+			(async () => {
+				try {
+					for await (const chunk of result.generator) {
+						await writer.write(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
+					}
+				} catch (e) {
+					await writer.write(new TextEncoder().encode(`event: error\ndata: ${JSON.stringify({ error: e.message })}\n\n`));
+				}
+				await writer.close();
+			})();
+			return new Response(readable, {
+				status: result.status,
+				headers: {
+					"Content-Type": "text/event-stream",
+					"Cache-Control": "no-cache",
+					"Connection": "keep-alive",
+				},
+			});
+		}
+
+		return new Response(JSON.stringify(result.body), {
+			status: result.status,
+			headers: { "Content-Type": "application/json" },
+		});
+	} catch (err) {
+		return new Response(JSON.stringify({ error: err.message }), {
+			status: 400,
+			headers: { "Content-Type": "application/json" },
+		});
+	}
+}
+
 export async function handleRemoteRequest(req, pathname) {
+	// LEGACY: Keep for Node adapter support until it's fully migrated to handleRemote
 	if (!pathname.startsWith("/_flare/remote/")) return null;
 	const name = pathname.slice(15);
 	if (!name || name.includes("/")) return null;
+
+	const origin = req.headers["origin"];
+	const host = req.headers["host"];
+	if (origin && host && !origin.includes(host)) {
+		return { status: 403, body: { error: "Security Violation: Invalid Origin" } };
+	}
+
+	const csrfToken = req.headers["x-flare-csrf"];
+	if (!csrfToken) {
+		return { status: 403, body: { error: "Security Violation: Missing CSRF Token" } };
+	}
 
 	const body = await parseBody(req);
 	const result = await dispatchRemote(name, body.args || []);

@@ -1,9 +1,7 @@
 import { createServer as createHttpServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
-import { Router } from "@flare/router";
-import { renderPage, htmlDocument } from "../render.js";
-import { handleRemoteRequest } from "../remote.js";
+import { FlareServer } from "../core.js";
 
 const MIME = {
 	".html": "text/html",
@@ -22,61 +20,44 @@ export function createServer(opts = {}) {
 		publicDir = "public",
 		dev = false,
 	} = opts;
-	const router = new Router(manifest);
-	const handler = createRequestHandler(router, { publicDir, dev });
-	const server = createHttpServer(handler);
-	server.listen(port, () => {
+	const server = new FlareServer(manifest);
+	const handler = createRequestHandler(server, { publicDir, dev });
+	const httpServer = createHttpServer(handler);
+	httpServer.listen(port, () => {
 		console.log(`Flare server running on http://localhost:${port}`);
 	});
-	return server;
+	return httpServer;
 }
 
-export function createRequestHandler(router, opts = {}) {
+export function createRequestHandler(server, opts = {}) {
 	const { publicDir = "public", dev = false } = opts;
 	return async (req, res) => {
 		try {
-			const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-			const pathname = url.pathname;
+			const protocol = req.headers["x-forwarded-proto"] || "http";
+			const host = req.headers["host"] || "localhost";
+			const url = new URL(req.url, `${protocol}://${host}`);
 
-			if (pathname.startsWith("/_flare/remote/") && req.method === "POST") {
-				const result = await handleRemoteRequest(req, pathname);
-				if (result) {
-					if (result.isStream) {
-						res.writeHead(result.status, {
-							"Content-Type": "text/event-stream",
-							"Cache-Control": "no-cache",
-							Connection: "keep-alive",
-						});
+			if (dev && tryServeStatic(req, url.pathname, publicDir, dev, res)) return;
 
-						req.on("close", () => {
-							if (result.generator.return) result.generator.return();
-						});
+			const request = new Request(url, {
+				method: req.method,
+				headers: req.headers,
+				body: (req.method !== "GET" && req.method !== "HEAD") ? req : null,
+				duplex: "half",
+			});
 
-						try {
-							for await (const chunk of result.generator) {
-								res.write(`data: ${JSON.stringify(chunk)}\n\n`);
-							}
-						} catch (e) {
-							res.write(
-								`event: error\ndata: ${JSON.stringify({ error: e.message })}\n\n`,
-							);
-						}
-						res.end();
-						return;
-					}
+			const response = await server.handle(request);
 
-					res.writeHead(result.status, { "Content-Type": "application/json" });
-					res.end(JSON.stringify(result.body));
-					return;
+			res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+			if (response.body) {
+				const reader = response.body.getReader();
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					res.write(value);
 				}
 			}
-
-			if (tryServeStatic(req, pathname, publicDir, dev, res)) return;
-			if (await tryHandleAction(req, pathname, url, router, res)) return;
-			if (await tryRenderPage(req, pathname, router, res)) return;
-
-			res.writeHead(405, { "Content-Type": "text/plain" });
-			res.end("Method Not Allowed");
+			res.end();
 		} catch (err) {
 			console.error("Flare server error:", err);
 			res.writeHead(500, { "Content-Type": "text/html" });
@@ -108,59 +89,8 @@ function tryServeStatic(_req, pathname, publicDir, dev, res) {
 	return false;
 }
 
-async function tryHandleAction(req, pathname, url, router, res) {
-	if (req.method !== "POST") return false;
-	const serverMod = await router.loadServerModule(pathname);
-	if (!serverMod?.actions) return false;
-	const actionName =
-		url.searchParams.get("action") || Object.keys(serverMod.actions)[0];
-	const action = serverMod.actions[actionName];
-	if (typeof action !== "function") return false;
-	const body = await parseBody(req);
-	const result = await action({ request: req, params: serverMod.params, body });
-	if (result?.redirect) {
-		res.writeHead(302, { Location: result.redirect });
-		res.end();
-		return true;
-	}
-	res.writeHead(200, { "Content-Type": "application/json" });
-	res.end(JSON.stringify(result || {}));
-	return true;
-}
-
-async function tryRenderPage(_req, pathname, router, res) {
-	if (_req.method !== "GET") return false;
-	const page = await router.loadPage(pathname);
-	if (!page) {
-		res.writeHead(404, { "Content-Type": "text/html" });
-		res.end("<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>");
-		return true;
-	}
-
-	let props = { ...page.params };
-	const serverMod = await router.loadServerModule(pathname);
-	if (serverMod?.load) {
-		const data = await serverMod.load({ params: serverMod.params });
-		if (data) props = { ...props, ...data };
-	}
-
-	res.writeHead(200, {
-		"Content-Type": "text/html",
-		"Transfer-Encoding": "chunked",
-	});
-	const bodyStream = renderPage(page.component, props);
-	const docStream = htmlDocument(bodyStream);
-	const reader = docStream.getReader();
-	while (true) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		res.write(value);
-	}
-	res.end();
-	return true;
-}
-
 function parseBody(req, limit = 1048576) {
+	// SAFETY: [BREAKING] Simple buffer-based body parsing is vulnerable to memory exhaustion (OOM). Production adapters MUST use streaming body parsing with strict, configurable size limits (e.g. 512KB by default).
 	return new Promise((resolve, reject) => {
 		let data = "";
 		let size = 0;

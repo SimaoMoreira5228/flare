@@ -1,24 +1,42 @@
-import { effect, root } from "./signals.js";
+import { $effect, root } from "./signals.js";
 
+let hydration = null;
+
+export function setHydrationContext(ctx) {
+	hydration = ctx;
+}
 export function template(html) {
 	const t = document.createElement("template");
 	t.innerHTML = html;
-	return () => t.content.cloneNode(true);
+	return () => {
+		if (hydration && hydration.claim) {
+			const node = hydration.claim();
+			if (node) return node;
+		}
+		return t.content.cloneNode(true);
+	};
 }
 
-export function insert(parent, accessor, anchor = null) {
+export function insert(parent, accessor, anchor = null, initialNodes = null) {
+	if (hydration && hydration.register) {
+		hydration.register(parent, accessor, anchor);
+		return;
+	}
+
 	if (typeof accessor !== "function") {
 		const val = accessor;
 		const nodes = Array.isArray(val)
 			? val
 			: [val instanceof Node ? val : document.createTextNode(String(val))];
-		for (const node of nodes) parent.insertBefore(node, anchor);
+		if (!initialNodes) {
+			for (const node of nodes) parent.insertBefore(node, anchor);
+		}
 		return nodes;
 	}
 
-	let currentNodes = [];
+	let currentNodes = initialNodes || [];
 
-	effect(() => {
+	$effect(() => {
 		const val = accessor();
 		const newNodes = [];
 		const flatten = (v) => {
@@ -102,41 +120,39 @@ function reconcileArrays(parent, a, b, anchor) {
 	}
 }
 
-export function $if(condition, consequent, alternate) {
+export function $if(parent, condition, consequent, alternate, anchor) {
 	let currentBranch;
 	let currentNodes = [];
 	let dispose = null;
 
-	return () => {
-		const val = typeof condition === "function" ? condition() : condition;
-		const nextBranch = val ? 1 : 0;
-		if (currentBranch === nextBranch) {
-			return currentNodes;
-		}
+	$effect(() => {
+		const val = condition();
+		const nextBranch = !!val;
+		if (currentBranch === nextBranch) return;
 
 		if (dispose) dispose();
 
-		let nodes;
 		root((cleanup) => {
 			dispose = cleanup;
 			const fn = val ? consequent : alternate;
-			nodes = fn ? fn() : [];
+			let nodes = fn ? fn() : [];
 			if (!Array.isArray(nodes)) nodes = [nodes];
+			
+			reconcileArrays(parent, currentNodes, nodes, anchor);
+			currentNodes = nodes;
 		});
 
 		currentBranch = nextBranch;
-		currentNodes = nodes;
-		return currentNodes;
-	};
+	});
 }
 
-export function $each(iterable, keyFn, mapFn) {
+export function $each(parent, iterable, keyFn, mapFn, anchor) {
 	let currentKeys = [];
-	let currentNodes = [];
+	let currentNodes = []; // Array of node arrays
 	let currentDisposers = [];
 
-	return () => {
-		const newItems = typeof iterable === "function" ? iterable() : iterable;
+	$effect(() => {
+		const newItems = iterable();
 		const newKeys = newItems.map((item, i) => (keyFn ? keyFn(item, i) : i));
 		const newNodes = [];
 		const newDisposers = [];
@@ -168,15 +184,28 @@ export function $each(iterable, keyFn, mapFn) {
 
 		for (const index of oldKeyMap.values()) {
 			currentDisposers[index]();
+			for (const node of currentNodes[index]) node.remove();
+		}
+
+		let nextAnchor = anchor;
+		for (let i = newNodes.length - 1; i >= 0; i--) {
+			const nodes = newNodes[i];
+			if (nodes.length > 0) {
+				if (nodes[nodes.length - 1].nextSibling !== nextAnchor) {
+					for (let j = nodes.length - 1; j >= 0; j--) {
+						parent.insertBefore(nodes[j], nextAnchor);
+					}
+				}
+				nextAnchor = nodes[0];
+			}
 		}
 
 		currentKeys = newKeys;
 		currentNodes = newNodes;
 		currentDisposers = newDisposers;
-
-		return newNodes.flat();
-	};
+	});
 }
+
 
 export function mount(Component, target) {
 	const parent =

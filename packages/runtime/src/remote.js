@@ -18,7 +18,10 @@ export function query(schema, fn) {
 			const endpoint = remote.stableId || remote.name;
 			const res = await fetch(`/_flare/remote/${endpoint}`, {
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					"X-Flare-CSRF": (typeof window !== "undefined" && window.__flare_csrf) || "",
+				},
 				body: JSON.stringify({ args, type: "query" }),
 			});
 			if (!res.ok) throw new Error(await res.text());
@@ -66,6 +69,7 @@ export function queryLive(schema, fn) {
 			headers: {
 				"Content-Type": "application/json",
 				Accept: "text/event-stream",
+				"X-Flare-CSRF": (typeof window !== "undefined" && window.__flare_csrf) || "",
 			},
 			body: JSON.stringify({ args, type: "live_query" }),
 		});
@@ -112,7 +116,10 @@ export function command(schema, fn) {
 		const endpoint = remote.stableId || remote.name;
 		const res = await fetch(`/_flare/remote/${endpoint}`, {
 			method: "POST",
-			headers: { "Content-Type": "application/json" },
+			headers: {
+				"Content-Type": "application/json",
+				"X-Flare-CSRF": (typeof window !== "undefined" && window.__flare_csrf) || "",
+			},
 			body: JSON.stringify({ args, type: "command" }),
 		});
 		if (!res.ok) throw new Error(await res.text());
@@ -137,6 +144,9 @@ export function form(schema, fn) {
 		const endpoint = action.stableId || action.name;
 		const res = await fetch(`/_flare/remote/${endpoint}`, {
 			method: "POST",
+			headers: {
+				"X-Flare-CSRF": (typeof window !== "undefined" && window.__flare_csrf) || "",
+			},
 			body: formData,
 		});
 		if (!res.ok) throw new Error(await res.text());

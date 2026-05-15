@@ -1,4 +1,13 @@
-export { $if, $each } from "./signals.js";
+export function $if(condition, consequent, alternate) {
+	const c = condition();
+	const fn = c ? consequent : alternate;
+	return fn ? fn() : [];
+}
+
+export function $each(iterable, keyFn, mapFn) {
+	const items = iterable();
+	return items.flatMap((item, i) => mapFn(item, i));
+}
 
 function escapeHtml(str) {
 	return String(str)
@@ -39,6 +48,7 @@ export function text(value) {
 }
 
 export async function* renderComponent(fn, props) {
+	yield "<!--f:c-->";
 	const result = fn(props || {});
 	if (Array.isArray(result)) {
 		for (const child of result) {
@@ -47,6 +57,7 @@ export async function* renderComponent(fn, props) {
 	} else {
 		yield* emitNode(result);
 	}
+	yield "<!--/f:c-->";
 }
 
 async function* emitNode(node) {
@@ -61,22 +72,19 @@ async function* emitNode(node) {
 		return;
 	}
 	if (typeof node === "function") {
+		yield "<!--f:r-->";
 		const val = node();
 		if (Array.isArray(val)) {
 			for (const child of val.flat(Infinity)) yield* emitNode(child);
-			return;
-		}
-		if (val != null && typeof val === "object" && "__flare_key" in val) {
+		} else if (val != null && typeof val === "object" && "__flare_key" in val) {
 			yield* emitNode(val.nodes);
-			return;
-		}
-		if (val == null) return;
-		if (typeof val.then === "function") {
+		} else if (val != null && typeof val.then === "function") {
 			const resolved = await val;
 			yield* emitNode(resolved);
-			return;
+		} else if (val != null) {
+			yield escapeHtml(String(val));
 		}
-		yield escapeHtml(String(val));
+		yield "<!--/f:r-->";
 		return;
 	}
 	if (node != null && typeof node === "object" && "__flare_key" in node) {
