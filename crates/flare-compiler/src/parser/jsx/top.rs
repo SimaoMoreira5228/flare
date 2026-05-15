@@ -66,16 +66,16 @@ impl Parser<'_> {
 			Some('<') => self.parse_jsx_root(lowerer),
 			_ => {
 				let ek = self.parse_expr_type();
-				if let ExprKind::Call { callee, .. } = &ek {
-					if callee == "$signal" || callee == "flare_signal" {
-						let sid = lowerer.next_id();
-						let sig_name = format!("signal_{}", sid);
-						lowerer.signals.push(SignalDecl {
-							id: sid,
-							name: sig_name,
-							initial_value: None,
-						});
-					}
+				if let ExprKind::Call { callee, .. } = &ek
+					&& (callee == "$signal" || callee == "flare_signal")
+				{
+					let sid = lowerer.next_id();
+					let sig_name = format!("signal_{}", sid);
+					lowerer.signals.push(SignalDecl {
+						id: sid,
+						name: sig_name,
+						initial_value: None,
+					});
 				}
 				Ok(())
 			}
@@ -122,9 +122,11 @@ impl Parser<'_> {
 						self.parse_var_decl(lowerer)?;
 					} else if self.starts_with("return") {
 						self.parse_return_statement(lowerer)?;
-					} else if self.starts_with("function") {
-						self.skip_nested_block();
-					} else if self.starts_with("if") || self.starts_with("for") || self.starts_with("while") {
+					} else if self.starts_with("function")
+						|| self.starts_with("if")
+						|| self.starts_with("for")
+						|| self.starts_with("while")
+					{
 						self.skip_nested_block();
 					} else {
 						self.pos += 1;

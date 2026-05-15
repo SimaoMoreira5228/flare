@@ -1,13 +1,15 @@
 {
-  "name": "flare",
-  "version": "0.1.0",
-  "type": "module",
-  "bin": {
-    "flare": "./src/index.js"
-  },
-  "files": ["src"],
-  "dependencies": {
-    "@flare/vite-plugin": "workspace:*",
-    "vite": "^8.0.12"
-  }
+	"name": "flare",
+	"version": "0.1.0",
+	"type": "module",
+	"bin": {
+		"flare": "./src/index.js"
+	},
+	"files": [
+		"src"
+	],
+	"dependencies": {
+		"@flare/vite-plugin": "workspace:*",
+		"vite": "^8.0.12"
+	}
 }

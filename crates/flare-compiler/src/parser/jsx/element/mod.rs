@@ -39,7 +39,7 @@ impl Parser<'_> {
 			tag.push('.');
 			tag.push_str(&self.read_jsx_tag_name());
 		}
-		let is_component = tag.chars().next().map_or(false, |c| c.is_uppercase());
+		let is_component = tag.chars().next().is_some_and(|c| c.is_uppercase());
 
 		let mut attrs = Vec::new();
 		let mut props = Vec::new();

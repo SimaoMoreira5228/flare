@@ -1,15 +1,17 @@
 {
-  "name": "@flare/vite-plugin",
-  "version": "0.1.0",
-  "type": "module",
-  "main": "./src/index.js",
-  "exports": {
-    ".": "./src/index.js",
-    "./package.json": "./package.json"
-  },
-  "files": ["src"],
-  "peerDependencies": {
-    "vite": "^8.0.12"
-  },
-  "dependencies": {}
+	"name": "@flare/vite-plugin",
+	"version": "0.1.0",
+	"type": "module",
+	"main": "./src/index.js",
+	"exports": {
+		".": "./src/index.js",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"src"
+	],
+	"peerDependencies": {
+		"vite": "^8.0.12"
+	},
+	"dependencies": {}
 }

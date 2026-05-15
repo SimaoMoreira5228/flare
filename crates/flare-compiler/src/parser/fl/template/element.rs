@@ -14,7 +14,7 @@ pub(super) fn parse_element(parser: &mut FlParser, parent_children: Option<&mut 
 	if tag == "slot" || tag == "Slot" {
 		return parse_slot(parser, parent_children);
 	}
-	let is_component = tag.chars().next().map_or(false, |c| c.is_uppercase());
+	let is_component = tag.chars().next().is_some_and(|c| c.is_uppercase());
 	let mut attrs = Vec::new();
 	let mut props = Vec::new();
 	let mut client_directive = None;

@@ -1,11 +1,13 @@
 {
-  "name": "@flare/router",
-  "version": "0.3.0",
-  "type": "module",
-  "main": "./src/index.js",
-  "exports": {
-    ".": "./src/index.js",
-    "./package.json": "./package.json"
-  },
-  "files": ["src"]
+	"name": "@flare/router",
+	"version": "0.3.0",
+	"type": "module",
+	"main": "./src/index.js",
+	"exports": {
+		".": "./src/index.js",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"src"
+	]
 }

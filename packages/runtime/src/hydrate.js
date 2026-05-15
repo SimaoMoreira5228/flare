@@ -1,19 +1,18 @@
-import { signal, derived, effect, batch } from './signals.js';
+import { signal, derived, effect, batch } from "./signals.js";
 
 export { signal, derived, effect, batch };
 
 let islandId = 0;
 
-// HACK: hydration re-renders into existing server DOM. True DOM reuse TBD.
+// HACK: hydration currently clears server DOM and re-renders client-side.
+// True hydration (attach events to existing DOM) requires per-node effect targeting.
 export function hydrate(Component, opts = {}) {
 	const { client, props } = opts;
 	const name = opts.id || Component.name || `island_${islandId++}`;
 
-	const doHydrate = () => {
+	const render = () => {
 		const root = document.querySelector(`[data-flare-island="${name}"]`);
-		if (root) {
-			root.innerHTML = '';
-		}
+		if (root) root.innerHTML = "";
 		const parent = root || document.body;
 		const result = Component(props || {});
 		if (Array.isArray(result)) {
@@ -21,44 +20,38 @@ export function hydrate(Component, opts = {}) {
 				if (child instanceof Node) parent.appendChild(child);
 			}
 		}
-		if (root) root.setAttribute('data-flare-hydrated', '');
+		if (root) root.setAttribute("data-flare-hydrated", "");
 	};
 
 	switch (client) {
-		case 'load':
-			doHydrate();
+		case "load":
+			render();
 			break;
-		case 'visible':
-			if (typeof IntersectionObserver !== 'undefined') {
+		case "visible":
+			if (typeof IntersectionObserver !== "undefined") {
 				const observer = new IntersectionObserver((entries) => {
 					for (const entry of entries) {
 						if (entry.isIntersecting) {
 							observer.disconnect();
-							doHydrate();
+							render();
 						}
 					}
 				});
 				const target = document.querySelector(`[data-flare-island="${name}"]`);
 				if (target) observer.observe(target);
-				else doHydrate();
+				else render();
 			} else {
-				doHydrate();
+				render();
 			}
 			break;
-		case 'idle':
-			if (typeof requestIdleCallback !== 'undefined') {
-				requestIdleCallback(doHydrate, { timeout: 2000 });
+		case "idle":
+			if (typeof requestIdleCallback !== "undefined") {
+				requestIdleCallback(render, { timeout: 2000 });
 			} else {
-				setTimeout(doHydrate, 200);
+				setTimeout(render, 200);
 			}
 			break;
 		default:
-			doHydrate();
-	}
-}
-
-export function destroyAll() {
-	for (const el of document.querySelectorAll('[data-flare-hydrated]')) {
-		el.removeAttribute('data-flare-hydrated');
+			render();
 	}
 }

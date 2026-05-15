@@ -1,98 +1,107 @@
-const idMap = new Map()
-let nextId = 0
+const idMap = new Map();
+let nextId = 0;
 
 function makeId(name) {
-  if (!idMap.has(name)) idMap.set(name, `rf_${nextId++}`)
-  return idMap.get(name)
+	if (!idMap.has(name)) idMap.set(name, `rf_${nextId++}`);
+	return idMap.get(name);
 }
 
 export function query(schema, fn) {
-  if (typeof schema === 'function') { fn = schema; schema = null }
+	if (typeof schema === "function") {
+		fn = schema;
+		schema = null;
+	}
 
-  const cache = new Map()
-  const inflight = new Map()
+	const cache = new Map();
+	const inflight = new Map();
 
-  const remote = async (...args) => {
-    const isServer = typeof document === 'undefined'
-    if (isServer) return fn(...args)
+	const remote = async (...args) => {
+		const isServer = typeof document === "undefined";
+		if (isServer) return fn(...args);
 
-    const key = JSON.stringify(args)
-    const cached = cache.get(key)
-    if (cached && !cached.stale) return cached.value
+		const key = JSON.stringify(args);
+		const cached = cache.get(key);
+		if (cached && !cached.stale) return cached.value;
 
-    if (inflight.has(key)) return inflight.get(key)
+		if (inflight.has(key)) return inflight.get(key);
 
-    const promise = (async () => {
-      const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ args, type: 'query' }),
-      })
-      if (!res.ok) throw new Error(await res.text())
-      const data = await res.json()
-      cache.set(key, { value: data, stale: false })
-      inflight.delete(key)
-      return data
-    })()
+		const promise = (async () => {
+			const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ args, type: "query" }),
+			});
+			if (!res.ok) throw new Error(await res.text());
+			const data = await res.json();
+			cache.set(key, { value: data, stale: false });
+			inflight.delete(key);
+			return data;
+		})();
 
-    inflight.set(key, promise)
-    return promise
-  }
+		inflight.set(key, promise);
+		return promise;
+	};
 
-  remote.refresh = (...args) => {
-    const key = JSON.stringify(args)
-    cache.delete(key)
-    return remote(...args)
-  }
+	remote.refresh = (...args) => {
+		const key = JSON.stringify(args);
+		cache.delete(key);
+		return remote(...args);
+	};
 
-  remote.invalidate = (...args) => {
-    const key = JSON.stringify(args)
-    const entry = cache.get(key)
-    if (entry) entry.stale = true
-  }
+	remote.invalidate = (...args) => {
+		const key = JSON.stringify(args);
+		const entry = cache.get(key);
+		if (entry) entry.stale = true;
+	};
 
-  remote.name = fn.name || 'anonymous'
-  return remote
+	remote.name = fn.name || "anonymous";
+	return remote;
 }
 
 export function command(schema, fn) {
-  if (typeof schema === 'function') { fn = schema; schema = null }
+	if (typeof schema === "function") {
+		fn = schema;
+		schema = null;
+	}
 
-  const remote = async (...args) => {
-    const isServer = typeof document === 'undefined'
-    if (isServer) return fn(...args)
+	const remote = async (...args) => {
+		const isServer = typeof document === "undefined";
+		if (isServer) return fn(...args);
 
-    const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ args, type: 'command' }),
-    })
-    if (!res.ok) throw new Error(await res.text())
-    return res.json()
-  }
+		const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ args, type: "command" }),
+		});
+		if (!res.ok) throw new Error(await res.text());
+		return res.json();
+	};
 
-  remote.name = fn.name || 'anonymous'
-  return remote
+	remote.name = fn.name || "anonymous";
+	return remote;
 }
 
 export function form(schema, fn) {
-  if (typeof schema === 'function') { fn = schema; schema = null }
+	if (typeof schema === "function") {
+		fn = schema;
+		schema = null;
+	}
 
-  const action = async (formData) => {
-    const isServer = typeof document === 'undefined'
-    if (isServer) {
-      const data = Object.fromEntries(formData)
-      return fn(data)
-    }
+	const action = async (formData) => {
+		const isServer = typeof document === "undefined";
+		if (isServer) {
+			const data = Object.fromEntries(formData);
+			return fn(data);
+		}
 
-    const res = await fetch(`/_flare/remote/${makeId(action.name)}`, {
-      method: 'POST',
-      body: formData,
-    })
-    if (!res.ok) throw new Error(await res.text())
-    return res.json()
-  }
+		const res = await fetch(`/_flare/remote/${makeId(action.name)}`, {
+			method: "POST",
+			body: formData,
+		});
+		if (!res.ok) throw new Error(await res.text());
+		return res.json();
+	};
 
-  action.name = fn.name || 'anonymous'
-  return action
+	action.name = fn.name || "anonymous";
+	return action;
 }

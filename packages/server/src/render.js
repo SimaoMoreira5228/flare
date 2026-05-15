@@ -1,6 +1,11 @@
-import { Readable } from 'stream';
-import { renderComponent } from '@flare/runtime';
-import { initDeferredResolver, getDeferredData } from '@flare/runtime/deferred';
+import { renderComponent } from "@flare/runtime";
+
+function escapeHtml(str) {
+	return String(str)
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;");
+}
 
 export function renderPage(Component, props = {}) {
 	return new ReadableStream({
@@ -15,21 +20,29 @@ export function renderPage(Component, props = {}) {
 			}
 
 			for (const [key, value] of Object.entries(props)) {
-				if (value != null && typeof value === 'object' && Symbol.asyncIterator in value) {
+				if (
+					value != null &&
+					typeof value === "object" &&
+					Symbol.asyncIterator in value
+				) {
 					controller.enqueue(
-						new TextEncoder().encode(`<script type="flare/defer" data-key="${key}">`)
+						new TextEncoder().encode(
+							`<script type="flare/defer" data-key="${key}">`,
+						),
 					);
 					try {
 						for await (const chunk of value) {
 							const json = JSON.stringify({ key, data: chunk });
 							controller.enqueue(new TextEncoder().encode(`${json}\n`));
 						}
-					} catch { /* stream error — skip remaining chunks */ }
+					} catch {
+						/* stream error — skip remaining chunks */
+					}
 					controller.enqueue(new TextEncoder().encode(`</script>`));
 				}
 			}
 			controller.close();
-		}
+		},
 	});
 }
 
@@ -41,7 +54,8 @@ export function renderLayout(Component, content) {
 export function htmlDocument(bodyStream, opts = {}) {
 	const { viewTransition = true } = opts;
 	const encoder = new TextEncoder();
-	const transitionInline = viewTransition ? `
+	const transitionInline = viewTransition
+		? `
 <script>
 if (document.startViewTransition) {
 	const orig = history.pushState;
@@ -53,7 +67,8 @@ if (document.startViewTransition) {
 		}
 	};
 }
-</script>` : '';
+</script>`
+		: "";
 
 	const header = `<!DOCTYPE html>
 <html lang="en">
@@ -87,10 +102,6 @@ initDeferredResolver();
 			}
 			controller.enqueue(encoder.encode(footer));
 			controller.close();
-		}
+		},
 	});
-}
-
-function escapeHtml(str) {
-	return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

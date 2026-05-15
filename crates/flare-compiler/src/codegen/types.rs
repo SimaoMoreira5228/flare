@@ -37,10 +37,10 @@ fn infer_type_from_literal(lit: &str) -> &'static str {
 		return "boolean";
 	}
 
-	if let Ok(_) = lit.parse::<i64>() {
+	if lit.parse::<i64>().is_ok() {
 		return "number";
 	}
-	if let Ok(_) = lit.parse::<f64>() {
+	if lit.parse::<f64>().is_ok() {
 		return "number";
 	}
 

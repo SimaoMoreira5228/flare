@@ -1,10 +1,15 @@
 {
-  "name": "flare",
-  "version": "0.1.0",
-  "private": true,
-  "scripts": {
-    "build": "pnpm -r build",
-    "dev": "pnpm -r dev",
-    "test": "pnpm -r test"
-  }
+	"name": "flare",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"build": "pnpm -r build",
+		"dev": "pnpm -r dev",
+		"test": "pnpm -r test",
+		"format": "biome format --write",
+		"lint": "biome lint --write"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.4.15"
+	}
 }

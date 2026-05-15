@@ -69,10 +69,11 @@ fn hoist_static_subtrees(component: &mut ComponentIR, static_nodes: &HashSet<Nod
 	let mut flat = Vec::new();
 	flatten_nodes(&component.root, &mut flat);
 	for node in &flat {
-		if let IRNode::Element(el) = node {
-			if el.is_static && static_nodes.contains(&el.id) {
-				count += 1;
-			}
+		if let IRNode::Element(el) = node
+			&& el.is_static
+			&& static_nodes.contains(&el.id)
+		{
+			count += 1;
 		}
 	}
 	count
@@ -82,7 +83,7 @@ fn eliminate_dead_signals(component: &mut ComponentIR, signal_readers: &HashMap<
 	let before = component.signals.len();
 	component
 		.signals
-		.retain(|s| signal_readers.get(&s.id).map_or(false, |r| !r.is_empty()));
+		.retain(|s| signal_readers.get(&s.id).is_some_and(|r| !r.is_empty()));
 	(before - component.signals.len()) as u32
 }
 
@@ -132,33 +133,6 @@ fn mark_inlinable_derived(component: &mut ComponentIR) -> u32 {
 		}
 	}
 	count
-}
-
-// SAFETY: matches the same token-boundary logic used in analyzer
-fn is_signal_referenced(expr: &str, name: &str) -> bool {
-	if name.is_empty() || expr.is_empty() {
-		return false;
-	}
-	let expr_bytes = expr.as_bytes();
-	let mut search = 0;
-	while let Some(pos) = expr[search..].find(name) {
-		let abs = search + pos;
-		let after = abs + name.len();
-		let before_ok = abs == 0 || !is_ident_byte(expr_bytes[abs - 1]);
-		let after_ok = after >= expr_bytes.len() || !is_ident_byte(expr_bytes[after]);
-		if before_ok && after_ok {
-			return true;
-		}
-		search = abs + 1;
-		if search >= expr.len() {
-			break;
-		}
-	}
-	false
-}
-
-fn is_ident_byte(c: u8) -> bool {
-	c.is_ascii_alphanumeric() || c == b'_' || c == b'$'
 }
 
 fn collapse_adjacent_text(component: &mut ComponentIR) -> u32 {
