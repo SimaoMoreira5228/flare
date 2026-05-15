@@ -1,5 +1,5 @@
 export { createServer, createRequestHandler } from "./adapters/node.js";
-export { Router } from "./router.js";
+export { Router } from "@flare/router";
 export { renderPage, renderLayout, htmlDocument } from "./render.js";
 export {
 	query,

@@ -34,8 +34,6 @@ impl Parser<'_> {
 						if depth == 0 {
 							args.push(current.trim().to_string());
 						} else {
-							// HACK: detect `() =>` arrow params. When `)` decrements
-
 							let mut look = self.pos + 1;
 							while look < self.chars.len() && (self.chars[look] == ' ' || self.chars[look] == '\t') {
 								look += 1;

@@ -194,7 +194,7 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 fn format_prop_value(p: &PropAssignment) -> String {
 	match &p.value {
 		AttrValue::Static(val) => format!("{}: {:?}", p.name, val),
-		AttrValue::Dynamic { expression, .. } => format!("{}: {}", p.name, expression),
+		AttrValue::Dynamic { expression, .. } => format!("{}: () => ({})", p.name, expression),
 		AttrValue::Event { event, handler, .. } => format!("on{}: {}", capitalize(event), handler),
 	}
 }
@@ -255,7 +255,7 @@ fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> String {
 		} else {
 			let entry = match &a.value {
 				AttrValue::Static(val) => format!("{}: {:?}", name, val),
-				AttrValue::Dynamic { expression, .. } => format!("{}: {}", name, expression),
+				AttrValue::Dynamic { expression, .. } => format!("{}: () => ({})", name, expression),
 				AttrValue::Event { event, handler, .. } => {
 					format!("on{}: {}", capitalize(event), handler)
 				}
@@ -265,14 +265,12 @@ fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> String {
 	}
 
 	if !class_parts.is_empty() {
-		// HACK: multiple class: directives are joined via [].filter(Boolean).join(" ").
-		// This is correct but emits a runtime array allocation per element update.
-		let expr = if class_parts.len() == 1 {
+		let inner = if class_parts.len() == 1 {
 			class_parts.remove(0)
 		} else {
 			format!("[{}].filter(Boolean).join(\" \")", class_parts.join(", "))
 		};
-		parts.push(format!("class: {}", expr));
+		parts.push(format!("class: () => ({})", inner));
 	}
 
 	if let Some(hash) = scoped_hash {
@@ -417,6 +415,6 @@ mod tests {
 			},
 		];
 		let r = format_attrs_json(&attrs, None);
-		assert!(r.contains("class: [(isActive) ? \"active\" : \"\", \"bold\"].filter(Boolean).join(\" \")"));
+		assert!(r.contains("class: () => ([(isActive) ? \"active\" : \"\", \"bold\"].filter(Boolean).join(\" \"))"));
 	}
 }

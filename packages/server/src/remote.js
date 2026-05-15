@@ -1,7 +1,6 @@
-// FIXME: Standard Schema ~standard.validate interface is not universally
-// supported by all schema libraries. Zod uses .safeParse(), not ~standard.
-// TODO: Use the Standard Schema spec (https://standardschema.dev) once stable —
-// for now we call schema["~standard"]?.validate() and fall back to schema.parse?.()
+// Schema validation supports the Standard Schema spec (~standard) natively.
+// For libraries that haven't migrated yet (e.g. Zod), we gracefully fallback
+// to .safeParse() and .parse().
 
 const handlers = new Map();
 

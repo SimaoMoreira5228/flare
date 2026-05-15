@@ -11,8 +11,9 @@ function escapeHtml(str) {
 export function h(tag, attrs, children) {
 	let html = `<${tag}`;
 	if (attrs) {
-		for (const [key, val] of Object.entries(attrs)) {
+		for (let [key, val] of Object.entries(attrs)) {
 			if (key.startsWith("on")) continue;
+			if (typeof val === "function") val = val();
 			if (typeof val === "boolean") {
 				if (val) html += ` ${key}`;
 			} else if (val != null) {

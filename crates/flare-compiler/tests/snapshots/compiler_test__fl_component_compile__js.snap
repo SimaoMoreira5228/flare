@@ -8,7 +8,7 @@ export default function (props = {}) {
 	const count = signal(0);
 	const doubled = derived(() => (count() * 2));
 	return [
-		h('div', { class: "counter", 'data-flare-scope': "d4205cef569625c4" }, [
+		h('div', { class: () => ("counter"), 'data-flare-scope': "d4205cef569625c4" }, [
 			h('h1', { 'data-flare-scope': "d4205cef569625c4" }, [
 				"Flare Component",
 			]),

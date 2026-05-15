@@ -17,26 +17,40 @@ const IDL_PROPS = new Set([
 export function h(tag, attrs, children) {
 	const el = document.createElement(tag);
 	if (attrs) {
+		const fxList = [];
 		for (const [key, val] of Object.entries(attrs)) {
 			if (key.startsWith("on") && typeof val === "function") {
 				el.addEventListener(key.slice(2).toLowerCase(), val);
-			} else if (key === "className" || key === "class") {
-				el.className = val;
-			} else if (key === "style" && typeof val === "object") {
-				Object.assign(el.style, val);
-			} else if (IDL_PROPS.has(key)) {
-				el[key] = val;
-			} else if (typeof val === "boolean") {
-				if (val) el.setAttribute(key, "");
-			} else if (val != null) {
-				el.setAttribute(key, String(val));
+			} else if (typeof val === "function") {
+				const fx = effect(() => applyAttr(el, key, val()));
+				fxList.push(fx);
+			} else {
+				applyAttr(el, key, val);
 			}
 		}
+		if (fxList.length > 0) fxMap.set(el, fxList);
 	}
 	if (children) {
 		for (const child of children) appendChild(el, child);
 	}
 	return el;
+}
+
+function applyAttr(el, key, val) {
+	if (key === "className" || key === "class") {
+		el.className = val ?? "";
+	} else if (key === "style" && typeof val === "object") {
+		Object.assign(el.style, val);
+	} else if (IDL_PROPS.has(key)) {
+		el[key] = val;
+	} else if (typeof val === "boolean") {
+		if (val) el.setAttribute(key, "");
+		else el.removeAttribute(key);
+	} else if (val != null) {
+		el.setAttribute(key, String(val));
+	} else {
+		el.removeAttribute(key);
+	}
 }
 
 function appendChild(parent, child) {
@@ -147,6 +161,12 @@ function disposeFx(node) {
 		const fx = fxMap.get(node);
 		if (fx) {
 			fx._dispose();
+			fxMap.delete(node);
+		}
+	} else if (node.nodeType === 1) {
+		const fxList = fxMap.get(node);
+		if (fxList) {
+			for (const fx of fxList) fx._dispose();
 			fxMap.delete(node);
 		}
 	}

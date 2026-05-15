@@ -1,11 +1,3 @@
-const idMap = new Map();
-let nextId = 0;
-
-function makeId(name) {
-	if (!idMap.has(name)) idMap.set(name, `rf_${nextId++}`);
-	return idMap.get(name);
-}
-
 export function query(schema, fn) {
 	if (typeof schema === "function") {
 		fn = schema;
@@ -16,17 +8,15 @@ export function query(schema, fn) {
 	const inflight = new Map();
 
 	const remote = async (...args) => {
-		const isServer = typeof document === "undefined";
-		if (isServer) return fn(...args);
+		if (typeof document === "undefined") return fn(...args);
 
 		const key = JSON.stringify(args);
 		const cached = cache.get(key);
 		if (cached && !cached.stale) return cached.value;
-
 		if (inflight.has(key)) return inflight.get(key);
 
 		const promise = (async () => {
-			const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
+			const res = await fetch(`/_flare/remote/${remote.name}`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ args, type: "query" }),
@@ -65,13 +55,12 @@ export function queryLive(schema, fn) {
 	}
 
 	const remote = async function* (...args) {
-		const isServer = typeof document === "undefined";
-		if (isServer) {
+		if (typeof document === "undefined") {
 			yield* fn(...args);
 			return;
 		}
 
-		const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
+		const res = await fetch(`/_flare/remote/${remote.name}`, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
@@ -96,8 +85,7 @@ export function queryLive(schema, fn) {
 
 				for (const line of lines) {
 					if (line.startsWith("data: ")) {
-						const dataStr = line.slice(6);
-						yield JSON.parse(dataStr);
+						yield JSON.parse(line.slice(6));
 					}
 				}
 			}
@@ -117,10 +105,9 @@ export function command(schema, fn) {
 	}
 
 	const remote = async (...args) => {
-		const isServer = typeof document === "undefined";
-		if (isServer) return fn(...args);
+		if (typeof document === "undefined") return fn(...args);
 
-		const res = await fetch(`/_flare/remote/${makeId(remote.name)}`, {
+		const res = await fetch(`/_flare/remote/${remote.name}`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ args, type: "command" }),
@@ -140,13 +127,11 @@ export function form(schema, fn) {
 	}
 
 	const action = async (formData) => {
-		const isServer = typeof document === "undefined";
-		if (isServer) {
-			const data = Object.fromEntries(formData);
-			return fn(data);
+		if (typeof document === "undefined") {
+			return fn(Object.fromEntries(formData));
 		}
 
-		const res = await fetch(`/_flare/remote/${makeId(action.name)}`, {
+		const res = await fetch(`/_flare/remote/${action.name}`, {
 			method: "POST",
 			body: formData,
 		});

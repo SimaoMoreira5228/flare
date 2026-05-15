@@ -50,7 +50,6 @@ export function derived(fn) {
 
 	const memo = {
 		_subs: new Set(),
-		// HACK: starts dirty so first read always computes.
 		_dirty: true,
 		_run: () => {
 			for (const s of memo._subs) s._subs.delete(memo);
@@ -130,8 +129,6 @@ export function effect(fn) {
 	return eff;
 }
 
-// HACK: batch uses depth counting to support nesting correctly.
-// A flush is deferred until the outermost batch exits.
 export function batch(fn) {
 	batchDepth++;
 	try {
