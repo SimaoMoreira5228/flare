@@ -1,7 +1,7 @@
 let currentEffect = null
 let pendingEffects = new Set()
 let scheduled = false
-let flushing = false
+let allEffects = [] // FIXME: global list for cleanup — needs per-component scope
 
 function scheduleBatch() {
 	if (scheduled) return
@@ -10,26 +10,23 @@ function scheduleBatch() {
 }
 
 function flushBatch() {
-	if (flushing) return
-	flushing = true
 	scheduled = false
 	const effects = [...pendingEffects]
 	pendingEffects.clear()
 	for (const eff of effects) {
 		if (eff._dirty) eff._run()
 	}
-	flushing = false
 	if (pendingEffects.size > 0) scheduleBatch()
 }
 
 export function signal(initial) {
 	let value = initial
-	const subscribers = new Set()
+	const subs = new Set()
 
 	const read = () => {
 		if (currentEffect) {
-			subscribers.add(currentEffect)
-			currentEffect._deps.add(read)
+			subs.add(currentEffect)
+			currentEffect._subs.add(read)
 		}
 		return value
 	}
@@ -37,11 +34,14 @@ export function signal(initial) {
 	read.set = (next) => {
 		if (Object.is(value, next)) return
 		value = typeof next === 'function' ? next(value) : next
-		for (const sub of subscribers) {
-			sub._dirty = true
-			pendingEffects.add(sub)
+		const pending = [...pendingEffects]
+		for (const sub of subs) {
+			if (!sub._dirty) {
+				sub._dirty = true
+				pendingEffects.add(sub)
+			}
 		}
-		scheduleBatch()
+		if (pendingEffects.size > 0 && pendingEffects !== pending) scheduleBatch()
 	}
 
 	read.update = (fn) => read.set(fn(value))
@@ -49,21 +49,18 @@ export function signal(initial) {
 }
 
 export function derived(fn) {
-	const sig = signal()
-	effect(() => { sig.set(fn()) })
-	return () => sig()
+	return () => fn()
 }
 
-export function effect(fn, opts = {}) {
+export function effect(fn) {
 	const eff = {
-		_fn: fn,
-		_deps: new Set(),
+		_subs: new Set(),
 		_dirty: true,
 		_run: () => {
-			eff._cleanup()
+			for (const s of eff._subs) s._subs.delete(eff)
+			eff._subs.clear()
 			const prev = currentEffect
 			currentEffect = eff
-			eff._deps.clear()
 			try {
 				fn()
 			} finally {
@@ -71,34 +68,39 @@ export function effect(fn, opts = {}) {
 			}
 			eff._dirty = false
 		},
-		_cleanup: () => {
-			for (const dep of eff._deps) {
-				if (dep._subscribers) dep._subscribers.delete(eff)
-			}
-			eff._deps.clear()
+		_dispose: () => {
+			for (const s of eff._subs) s._subs.delete(eff)
+			eff._subs.clear()
 		},
 	}
 
-	// HACK: initial run is synchronous for setup, subsequent updates are async-batched
-	if (opts.schedule === 'raf') {
-		// TODO: implement requestAnimationFrame scheduling
-		eff._run()
-	} else {
-		eff._run()
-	}
-
+	eff._run()
+	allEffects.push(eff)
 	return eff
 }
 
 export function batch(fn) {
-	const prevScheduled = scheduled
+	const prev = scheduled
 	scheduled = true
 	try {
 		fn()
 	} finally {
-		scheduled = prevScheduled
-		if (!scheduled && pendingEffects.size > 0) {
-			scheduleBatch()
-		}
+		scheduled = prev
+		if (!scheduled && pendingEffects.size > 0) scheduleBatch()
+	}
+}
+
+export function $if(condition, consequent, alternate) {
+	return () => {
+		const c = typeof condition === 'function' ? condition() : condition
+		if (c) return typeof consequent === 'function' ? consequent() : consequent
+		return typeof alternate === 'function' ? alternate() : (alternate || [])
+	}
+}
+
+export function $each(iterable, fn) {
+	return () => {
+		const items = typeof iterable === 'function' ? iterable() : iterable
+		return items.flatMap((item, i) => fn(item, i))
 	}
 }

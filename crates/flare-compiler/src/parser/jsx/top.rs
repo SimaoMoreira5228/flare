@@ -162,6 +162,26 @@ impl Parser<'_> {
 		Ok(())
 	}
 
+	fn strip_arrow_wrapper(body: &str) -> String {
+		let t = body.trim();
+		if let Some(rest) = t.strip_prefix("() => ") {
+			return rest.to_string();
+		}
+		if let Some(rest) = t.strip_prefix("()=> ") {
+			return rest.to_string();
+		}
+		if let Some(rest) = t.strip_prefix("()=>") {
+			return rest.to_string();
+		}
+		if let Some((_, rest)) = t.split_once(") => ") {
+			if rest.contains("=>") || rest.contains('{') || rest.contains("return") {
+				return body.to_string();
+			}
+			return rest.to_string();
+		}
+		body.to_string()
+	}
+
 	pub fn parse_var_decl(&mut self, lowerer: &mut JsxLower) -> Result<()> {
 		while let Some(c) = self.peek() {
 			if c.is_alphanumeric() || c == '_' || c == '$' {
@@ -197,24 +217,22 @@ impl Parser<'_> {
 					"$derived" | "flare_derived" => {
 						let dn = names.first().cloned().unwrap_or_default();
 						let id = lowerer.next_id();
-						// SAFETY: first arg is the callback body, emitted as-is in codegen
 						let body = args.first().cloned().unwrap_or_default();
 						lowerer.derived.push(DerivedDecl {
 							id,
 							name: dn,
 							dependencies: Vec::new(),
-							body,
+							body: Self::strip_arrow_wrapper(&body),
 							inline: false,
 						});
 					}
 					"$effect" | "flare_effect" => {
 						let id = lowerer.next_id();
-						// SAFETY: first arg is the effect callback body, emitted as-is in codegen
 						let body = args.first().cloned().unwrap_or_default();
 						lowerer.effects.push(EffectDecl {
 							id,
 							dependencies: Vec::new(),
-							body,
+							body: Self::strip_arrow_wrapper(&body),
 						});
 					}
 					_ => {}

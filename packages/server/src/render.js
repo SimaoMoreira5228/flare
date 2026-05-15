@@ -38,14 +38,30 @@ export function renderLayout(Component, content) {
 	return renderComponent(() => vnodes, {});
 }
 
-export function htmlDocument(bodyStream) {
+export function htmlDocument(bodyStream, opts = {}) {
+	const { viewTransition = true } = opts;
 	const encoder = new TextEncoder();
+	const transitionInline = viewTransition ? `
+<script>
+if (document.startViewTransition) {
+	const orig = history.pushState;
+	history.pushState = function() {
+		if (document.startViewTransition) {
+			document.startViewTransition(() => orig.apply(history, arguments));
+		} else {
+			orig.apply(history, arguments);
+		}
+	};
+}
+</script>` : '';
+
 	const header = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Flare App</title>
+<meta name="view-transition" content="same-origin">${transitionInline}
 <script type="module">
 import { initDeferredResolver } from '/@id/__x00__@flare/runtime/deferred';
 initDeferredResolver();

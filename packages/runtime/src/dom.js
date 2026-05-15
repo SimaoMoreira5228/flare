@@ -1,6 +1,8 @@
-import { signal, derived, effect, batch } from './signals.js';
+import { signal, derived, effect, batch, $if, $each } from './signals.js';
 
-export { signal, derived, effect, batch };
+export { signal, derived, effect, batch, $if, $each };
+
+const fxMap = new WeakMap()
 
 export function h(tag, attrs, children) {
 	const el = document.createElement(tag);
@@ -21,19 +23,46 @@ export function h(tag, attrs, children) {
 	}
 	if (children) {
 		for (const child of children) {
-			if (child == null) continue;
-			if (typeof child === 'string' || typeof child === 'number') {
-				el.appendChild(document.createTextNode(String(child)));
-			} else if (child instanceof Node) {
-				el.appendChild(child);
-			} else if (Array.isArray(child)) {
-				for (const c of child.flat()) {
-					if (c instanceof Node) el.appendChild(c);
-				}
-			}
+			appendChild(el, child, fxMap);
 		}
 	}
 	return el;
+}
+
+function appendChild(parent, child) {
+	if (child == null) return;
+	if (typeof child === 'function') {
+		const anchor = document.createComment('')
+		parent.appendChild(anchor)
+		const fx = effect(() => {
+			let next = anchor.nextSibling
+			while (next) {
+				const el = next
+				next = el.nextSibling
+				el.remove()
+			}
+			const val = child()
+			if (Array.isArray(val)) {
+				for (const item of val.flat()) {
+					const node = item instanceof Node ? item : document.createTextNode(String(item))
+					parent.insertBefore(node, anchor.nextSibling)
+				}
+			} else if (val instanceof Node) {
+				parent.insertBefore(val, anchor.nextSibling)
+			} else {
+				parent.insertBefore(document.createTextNode(String(val)), anchor.nextSibling)
+			}
+		})
+		fxMap.set(anchor, fx)
+		return
+	}
+	if (typeof child === 'string' || typeof child === 'number') {
+		parent.appendChild(document.createTextNode(String(child)));
+	} else if (child instanceof Node) {
+		parent.appendChild(child);
+	} else if (Array.isArray(child)) {
+		for (const c of child) appendChild(parent, c);
+	}
 }
 
 export function text(value) {
@@ -41,20 +70,27 @@ export function text(value) {
 }
 
 export function mount(Component, target) {
-	const result = Component();
-	const parent = typeof target === 'string' ? document.querySelector(target) : target;
-	if (!parent) throw new Error(`Flare mount target not found: ${target}`);
+	const parent = typeof target === 'string' ? document.querySelector(target) : target
+	if (!parent) throw new Error(`Flare mount target not found: ${target}`)
+	const result = Component()
 	if (Array.isArray(result)) {
-		for (const child of result) {
-			if (child instanceof Node) parent.appendChild(child);
-		}
+		for (const child of result) appendChild(parent, child)
 	} else if (result instanceof Node) {
-		parent.appendChild(result);
+		parent.appendChild(result)
 	}
-	return () => { parent.innerHTML = ''; };
+	return () => { dispose(parent); parent.innerHTML = '' }
 }
 
-// WARN: renderComponent is server-only — guards against client-side usage
+function dispose(node) {
+	for (const child of node.childNodes) {
+		if (child.nodeType === 8) {
+			const fx = fxMap.get(child)
+			if (fx) fx._dispose()
+		}
+		dispose(child)
+	}
+}
+
 export function renderComponent() {
-	throw new Error('renderComponent is server-only');
+	throw new Error('renderComponent is server-only')
 }

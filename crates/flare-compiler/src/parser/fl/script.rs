@@ -3,6 +3,20 @@ use miette::Result;
 use super::FlParser;
 use crate::ir::*;
 
+fn strip_arrow(body: &str) -> String {
+	let t = body.trim();
+	if let Some(rest) = t.strip_prefix("() => ") {
+		return rest.to_string();
+	}
+	if let Some(rest) = t.strip_prefix("()=> ") {
+		return rest.to_string();
+	}
+	if let Some(rest) = t.strip_prefix("()=>") {
+		return rest.to_string();
+	}
+	body.to_string()
+}
+
 pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
 	parser.advance();
 	for _ in 0..6 {
@@ -10,7 +24,6 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 	}
 	parser.skip_ws();
 
-	// HACK: skip optional lang="ts" or lang="js" attributes
 	while parser.peek() == Some(' ') || parser.peek() == Some('\t') {
 		parser.advance();
 	}
@@ -78,7 +91,7 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 						parser.pos += 1;
 					}
 					let end = parser.pos - 1;
-					parser.chars[start..end].iter().collect::<String>()
+					strip_arrow(&parser.chars[start..end].iter().collect::<String>())
 				} else {
 					String::new()
 				};
@@ -126,7 +139,7 @@ pub(super) fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result
 					parser.pos += 1;
 				}
 				let end = parser.pos - 1;
-				parser.chars[start..end].iter().collect::<String>()
+				strip_arrow(&parser.chars[start..end].iter().collect::<String>())
 			} else {
 				String::new()
 			};

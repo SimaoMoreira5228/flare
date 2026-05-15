@@ -1,6 +1,4 @@
-import { signal, derived, effect } from './signals.js';
-
-export { signal, derived, effect };
+export { $if, $each } from './signals.js';
 
 function escapeHtml(str) {
   return String(str)
@@ -25,16 +23,7 @@ export function h(tag, attrs, children) {
   if (children && children.length > 0) {
     html += '>';
     for (const child of children) {
-      if (child == null) continue;
-      if (typeof child === 'string' || typeof child === 'number') {
-        html += escapeHtml(child);
-      } else if (typeof child === 'function') {
-        try { html += escapeHtml(String(child())); } catch { html += ''; }
-      } else if (typeof child === 'object' && child.__html) {
-        html += child.__html;
-      } else if (typeof child === 'string') {
-        html += child;
-      }
+      html += emitNode(child);
     }
     html += `</${tag}>`;
   } else {
@@ -58,7 +47,11 @@ export function renderComponent(fn, props) {
 function emitNode(node) {
   if (node == null) return '';
   if (typeof node === 'string' || typeof node === 'number') return escapeHtml(node);
-  if (typeof node === 'function') { try { return escapeHtml(String(node())); } catch { return ''; } }
+  if (typeof node === 'function') {
+    const val = node()
+    if (Array.isArray(val)) return val.map(emitNode).join('')
+    return escapeHtml(String(val))
+  }
   if (node.__html) return node.__html;
   if (node instanceof Array) return node.map(emitNode).join('');
   return String(node);

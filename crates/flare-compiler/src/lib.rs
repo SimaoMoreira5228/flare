@@ -3,6 +3,7 @@ pub mod codegen;
 pub mod ir;
 pub mod optimizer;
 pub mod parser;
+pub mod remote;
 
 use codegen::{BuildTarget, CodegenOutput};
 use miette::Result;
@@ -39,14 +40,28 @@ impl Compiler {
 	}
 
 	pub fn compile(&self, source: SourceFile) -> Result<CodegenOutput> {
-		let component = parser::parse(source)?;
-		let analysis = analyzer::analyze(component)?;
-		let optimized = if self.optimize {
-			optimizer::optimize(analysis)?
-		} else {
-			optimizer::OptimizedIR::from_analysis(analysis)
-		};
-		codegen::codegen(optimized, self.target)
+		match source {
+			SourceFile::Jsx(_) | SourceFile::Fl(_) => {
+				let component = parser::parse(source)?;
+				let analysis = analyzer::analyze(component)?;
+				let optimized = if self.optimize {
+					optimizer::optimize(analysis)?
+				} else {
+					optimizer::OptimizedIR::from_analysis(analysis)
+				};
+				codegen::codegen(optimized, self.target)
+			}
+			SourceFile::Remote(input) => {
+				let functions = remote::parse_remote(&input)?;
+				let js_code = remote::generate_client_wrappers(&functions);
+				let dts_code = Some(remote::generate_type_declarations(&functions));
+				Ok(CodegenOutput {
+					js_code,
+					dts_code,
+					css_code: None,
+				})
+			}
+		}
 	}
 
 	pub fn compile_all(&self, sources: Vec<SourceFile>) -> Vec<Result<CodegenOutput>> {

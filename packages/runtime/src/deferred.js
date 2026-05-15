@@ -4,9 +4,7 @@ let initialized = false;
 export function initDeferredResolver() {
 	if (initialized) return;
 	initialized = true;
-
 	processScripts();
-
 	const observer = new MutationObserver(() => processScripts());
 	observer.observe(document.documentElement, { childList: true, subtree: true });
 }
@@ -23,26 +21,25 @@ export function onDeferredData(key, callback) {
 		delete deferred[key];
 		return;
 	}
-	// FIXME: proper event-based waiting for deferred data not yet in DOM
-	// For now, poll on a short interval
-	const interval = setInterval(() => {
-		if (key in deferred) {
-			callback(deferred[key]);
+	const handler = (e) => {
+		if (e.detail.key === key) {
+			callback(e.detail.data);
 			delete deferred[key];
-			clearInterval(interval);
+			document.removeEventListener('flare:deferred', handler);
 		}
-	}, 50);
+	};
+	document.addEventListener('flare:deferred', handler);
 }
 
 function processScripts() {
 	for (const script of document.querySelectorAll('script[type="flare/defer"]')) {
 		try {
-			const key = script.dataset.key;
 			const lines = script.textContent.trim().split('\n');
 			for (const line of lines) {
 				if (!line) continue;
-				const { key: k, data } = JSON.parse(line);
-				deferred[k] = data;
+				const { key, data } = JSON.parse(line);
+				deferred[key] = data;
+				document.dispatchEvent(new CustomEvent('flare:deferred', { detail: { key, data } }));
 			}
 		} catch {
 			// skip malformed scripts

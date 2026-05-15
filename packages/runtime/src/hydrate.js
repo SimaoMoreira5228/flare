@@ -2,44 +2,26 @@ import { signal, derived, effect, batch } from './signals.js';
 
 export { signal, derived, effect, batch };
 
-let islandRegistry = new Map();
 let islandId = 0;
 
-export function registerIsland(name, Component) {
-	islandRegistry.set(name, Component);
-}
-
-// HACK: hydrate reuses server-rendered DOM — walks existing elements and attaches
-// event listeners + signal subscriptions. Falls back to fresh mount if no server DOM.
+// HACK: hydration re-renders into existing server DOM. True DOM reuse TBD.
 export function hydrate(Component, opts = {}) {
 	const { client, props } = opts;
 	const name = opts.id || Component.name || `island_${islandId++}`;
 
 	const doHydrate = () => {
 		const root = document.querySelector(`[data-flare-island="${name}"]`);
-		if (!root) {
-			// No server HTML — create from scratch (mount mode fallback)
-			const vnodes = Component(props || {});
-			const parent = document.body;
-			if (Array.isArray(vnodes)) {
-				for (const child of vnodes) {
-					if (child instanceof Node) parent.appendChild(child);
-				}
-			}
-			return;
+		if (root) {
+			root.innerHTML = '';
 		}
-
-		// WARN: component creates new DOM via h() but we attach to existing DOM
-		// we let effects target the existing root
-		const _cleanup = Component(props || {});
-
-		if (root._flareEvents) {
-			for (const [event, handler] of root._flareEvents) {
-				root.addEventListener(event, handler);
+		const parent = root || document.body;
+		const result = Component(props || {});
+		if (Array.isArray(result)) {
+			for (const child of result) {
+				if (child instanceof Node) parent.appendChild(child);
 			}
 		}
-
-		root.setAttribute('data-flare-hydrated', '');
+		if (root) root.setAttribute('data-flare-hydrated', '');
 	};
 
 	switch (client) {
@@ -57,11 +39,8 @@ export function hydrate(Component, opts = {}) {
 					}
 				});
 				const target = document.querySelector(`[data-flare-island="${name}"]`);
-				if (target) {
-					observer.observe(target);
-				} else {
-					doHydrate(); // fallback: no server DOM
-				}
+				if (target) observer.observe(target);
+				else doHydrate();
 			} else {
 				doHydrate();
 			}

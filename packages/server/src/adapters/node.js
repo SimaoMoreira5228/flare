@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'fs';
 import { extname, join } from 'path';
 import { Router } from '@flare/router';
 import { renderPage, htmlDocument } from '../render.js';
+import { handleRemoteRequest } from '../remote.js';
 
 const MIME = {
 	'.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
@@ -24,6 +25,15 @@ export function createRequestHandler(router, opts = {}) {
 		try {
 			const url = new URL(req.url, 'http://localhost');
 			const pathname = url.pathname;
+
+			if (pathname.startsWith('/_flare/remote/') && req.method === 'POST') {
+				const result = await handleRemoteRequest(req, pathname);
+				if (result) {
+					res.writeHead(result.status, { 'Content-Type': 'application/json' });
+					res.end(JSON.stringify(result.body));
+					return;
+				}
+			}
 
 			if (tryServeStatic(req, pathname, publicDir, dev, res)) return;
 			if (await tryHandleAction(req, pathname, url, router, res)) return;
