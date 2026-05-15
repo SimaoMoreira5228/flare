@@ -5,7 +5,8 @@ function escapeHtml(str) {
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
 		.replace(/>/g, "&gt;")
-		.replace(/"/g, "&quot;");
+		.replace(/"/g, "&quot;")
+		.replace(/'/g, "&#39;");
 }
 
 export function h(tag, attrs, children) {
@@ -37,31 +38,58 @@ export function text(value) {
 	return escapeHtml(String(value));
 }
 
-export function renderComponent(fn, props) {
+export async function* renderComponent(fn, props) {
 	const result = fn(props || {});
 	if (Array.isArray(result)) {
-		return result.map(emitNode).join("");
+		for (const child of result) {
+			yield* emitNode(child);
+		}
+	} else {
+		yield* emitNode(result);
 	}
-	return emitNode(result);
 }
 
-function emitNode(node) {
-	if (node == null) return "";
-	if (typeof node === "string" || typeof node === "number")
-		return escapeHtml(node);
+async function* emitNode(node) {
+	if (node == null) return;
+	if (typeof node === "string" || typeof node === "number") {
+		yield escapeHtml(node);
+		return;
+	}
+	if (typeof node.then === "function") {
+		const val = await node;
+		yield* emitNode(val);
+		return;
+	}
 	if (typeof node === "function") {
 		const val = node();
-		if (Array.isArray(val)) return val.flat(Infinity).map(emitNode).join("");
-		if (val != null && typeof val === "object" && "__flare_key" in val) {
-			return emitNode(val.nodes);
+		if (Array.isArray(val)) {
+			for (const child of val.flat(Infinity)) yield* emitNode(child);
+			return;
 		}
-		if (val == null) return "";
-		return escapeHtml(String(val));
+		if (val != null && typeof val === "object" && "__flare_key" in val) {
+			yield* emitNode(val.nodes);
+			return;
+		}
+		if (val == null) return;
+		if (typeof val.then === "function") {
+			const resolved = await val;
+			yield* emitNode(resolved);
+			return;
+		}
+		yield escapeHtml(String(val));
+		return;
 	}
 	if (node != null && typeof node === "object" && "__flare_key" in node) {
-		return emitNode(node.nodes);
+		yield* emitNode(node.nodes);
+		return;
 	}
-	if (node.__html) return node.__html;
-	if (Array.isArray(node)) return node.flat(Infinity).map(emitNode).join("");
-	return String(node);
+	if (node.__html) {
+		yield node.__html;
+		return;
+	}
+	if (Array.isArray(node)) {
+		for (const child of node.flat(Infinity)) yield* emitNode(child);
+		return;
+	}
+	yield String(node);
 }

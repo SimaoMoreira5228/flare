@@ -1,6 +1,3 @@
-import { readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
-
 function segmentize(path) {
 	return path.split("/").filter(Boolean);
 }
@@ -18,47 +15,14 @@ function matchSegments(routeSegs, pathSegs) {
 	return params;
 }
 
-// WARN: synchronous filesystem I/O — acceptable at startup, not per-request
 export class Router {
-	constructor(routesDir) {
-		this.routesDir = resolve(routesDir);
-		this.routes = [];
-		this._scan(this.routesDir, "");
-	}
-
-	_scan(dir, prefix) {
-		let entries;
-		try {
-			entries = readdirSync(dir);
-		} catch {
-			return;
-		}
-		for (const name of entries) {
-			const full = join(dir, name);
-			const st = statSync(full);
-			if (st.isDirectory()) {
-				const seg =
-					name.startsWith("[") && name.endsWith("]")
-						? `:${name.slice(1, -1)}`
-						: name;
-				this._scan(full, `${prefix}/${seg}`);
-			} else if (st.isFile()) {
-				const base = name.replace(/\.(fl|jsx|tsx|js|ts)$/, "");
-				const kind = base.replace(/^\+/, "");
-				this.routes.push({
-					kind,
-					path: prefix || "/",
-					file: full,
-					params: this._extractParams(prefix),
-				});
-			}
-		}
-	}
-
-	_extractParams(prefix) {
-		return segmentize(prefix)
-			.filter((s) => s.startsWith(":"))
-			.map((s) => s.slice(1));
+	constructor(manifest = []) {
+		this.routes = manifest.map((route) => ({
+			...route,
+			paramNames: segmentize(route.path)
+				.filter((s) => s.startsWith(":"))
+				.map((s) => s.slice(1)),
+		}));
 	}
 
 	_matchRoute(pathname, kind) {
@@ -74,7 +38,7 @@ export class Router {
 	async loadPage(pathname) {
 		const match = this._matchRoute(pathname, "page");
 		if (!match) return null;
-		const mod = await import(match.route.file);
+		const mod = await match.route.loadComponent();
 		return {
 			component: mod.default || mod.Component,
 			params: match.params,
@@ -85,7 +49,7 @@ export class Router {
 	async loadServerModule(pathname) {
 		const match = this._matchRoute(pathname, "page.server");
 		if (!match) return null;
-		const mod = await import(match.route.file);
+		const mod = match.route.loadServer ? await match.route.loadServer() : {};
 		return {
 			load: mod.load || null,
 			actions: mod.actions || null,

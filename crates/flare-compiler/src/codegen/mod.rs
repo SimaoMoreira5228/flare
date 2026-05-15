@@ -42,7 +42,11 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 	let has_effect = !component.effects.is_empty();
 	let (has_blocks_if, has_blocks_each, has_islands) = scan_feature_flags(&component.root);
 
-	let mut runtime_imports = vec!["h".to_string()];
+	let mut runtime_imports = if target == BuildTarget::Server {
+		vec!["h".to_string()]
+	} else {
+		vec!["insert".to_string(), "template".to_string()]
+	};
 	if has_signal {
 		runtime_imports.push("signal".into());
 	}
@@ -72,7 +76,7 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 	}
 
 	let scoped_hash = component.styles.first().map(|s| s.hash.as_str());
-	emit_hoisted_nodes(&component.root, &mut buf, scoped_hash);
+	emit_hoisted_nodes(&component.root, &mut buf, target, scoped_hash);
 
 	buf.line_raw("export default function (props = {}) {");
 	buf.indent();
@@ -110,7 +114,7 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 	})
 }
 
-fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, scoped_hash: Option<&str>) {
+fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scoped_hash: Option<&str>) {
 	let mut all_nodes = Vec::new();
 	walk::flatten_nodes(nodes, &mut all_nodes);
 	for node in &all_nodes {
@@ -118,12 +122,35 @@ fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, scoped_hash: Optio
 			&& el.is_static
 			&& el.children.is_empty()
 		{
-			buf.line(format!(
-				"const __static_{} = h('{}', {});",
-				el.id,
-				el.tag,
-				format_attrs_json(&el.attrs, scoped_hash)
-			));
+			if target == BuildTarget::Server {
+				buf.line(format!(
+					"const __tmpl_{} = h('{}', {});",
+					el.id,
+					el.tag,
+					format_attrs_json(&el.attrs, scoped_hash)
+				));
+			} else {
+				let mut html = String::new();
+				html.push_str(&format!("<{}", el.tag));
+				for a in &el.attrs {
+					let name = a.name.as_str();
+					if let Some(class_name) = name.strip_prefix("class:") {
+						if let AttrValue::Static(val) = &a.value
+							&& val == "true"
+						{
+							html.push_str(&format!(" class=\"{}\"", class_name));
+						}
+					} else if let AttrValue::Static(val) = &a.value {
+						html.push_str(&format!(" {}=\"{}\"", name, val));
+					}
+				}
+				if let Some(hash) = scoped_hash {
+					html.push_str(&format!(" data-flare-scope=\"{}\"", hash));
+				}
+				html.push_str(&format!("></{}>", el.tag));
+
+				buf.line(format!("const __tmpl_{} = template(`{}`);", el.id, html));
+			}
 		}
 	}
 }
@@ -138,16 +165,92 @@ fn emit_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, target: BuildTarget, scope
 				buf.line(format!("() => ({}),", rt.expression));
 			}
 			IRNode::Element(el) => {
-				if el.is_static && el.children.is_empty() {
-					buf.line(format!("__static_{},", el.id));
-				} else if el.children.is_empty() {
-					buf.line(format!("h('{}', {}),", el.tag, format_attrs_json(&el.attrs, scoped_hash)));
+				if target == BuildTarget::Server {
+					if el.is_static && el.children.is_empty() {
+						buf.line(format!("__tmpl_{},", el.id));
+					} else if el.children.is_empty() {
+						buf.line(format!("h('{}', {}),", el.tag, format_attrs_json(&el.attrs, scoped_hash)));
+					} else {
+						buf.line(format!("h('{}', {}, [", el.tag, format_attrs_json(&el.attrs, scoped_hash)));
+						buf.indent();
+						emit_nodes(&el.children, buf, target, scoped_hash);
+						buf.dedent();
+						buf.line("]),");
+					}
+				} else if el.is_static && el.children.is_empty() {
+					buf.line(format!("__tmpl_{}(),", el.id));
 				} else {
-					buf.line(format!("h('{}', {}, [", el.tag, format_attrs_json(&el.attrs, scoped_hash)));
+					buf.line("(() => {");
 					buf.indent();
-					emit_nodes(&el.children, buf, target, scoped_hash);
+					buf.line(format!("const _el = document.createElement('{}');", el.tag));
+
+					for a in &el.attrs {
+						let name = a.name.as_str();
+						if let Some(class_name) = name.strip_prefix("class:") {
+							match &a.value {
+								AttrValue::Static(val) if val == "true" => {
+									buf.line(format!("_el.classList.add({:?});", class_name));
+								}
+								AttrValue::Dynamic { expression, .. } => {
+									buf.line(format!(
+										"effect(() => _el.classList.toggle({:?}, !!({})));",
+										class_name, expression
+									));
+								}
+								_ => {}
+							}
+						} else {
+							let is_idl = matches!(name, "value" | "checked" | "indeterminate" | "selected");
+							match &a.value {
+								AttrValue::Static(val) => {
+									if is_idl {
+										buf.line(format!("_el.{} = {:?};", name, val));
+									} else {
+										buf.line(format!("_el.setAttribute({:?}, {:?});", name, val));
+									}
+								}
+								AttrValue::Dynamic { expression, .. } => {
+									if is_idl {
+										buf.line(format!("effect(() => _el.{} = ({}));", name, expression));
+									} else {
+										buf.line(format!(
+											"effect(() => {{ const _v = {}; if (_v != null) _el.setAttribute({:?}, _v); else _el.removeAttribute({:?}); }});",
+											expression, name, name
+										));
+									}
+								}
+								AttrValue::Event { event, handler, .. } => {
+									buf.line(format!("_el.addEventListener({:?}, {});", event, handler));
+								}
+							}
+						}
+					}
+
+					if let Some(hash) = scoped_hash {
+						buf.line(format!("_el.setAttribute('data-flare-scope', {:?});", hash));
+					}
+
+					for child in &el.children {
+						match child {
+							IRNode::Text(text) => {
+								buf.line(format!("_el.appendChild(document.createTextNode({:?}));", text.value));
+							}
+							IRNode::ReactiveText(rt) => {
+								buf.line(format!("insert(_el, () => ({}));", rt.expression));
+							}
+							_ => {
+								buf.line("insert(_el, [");
+								buf.indent();
+								emit_nodes(&[child.clone()], buf, target, scoped_hash);
+								buf.dedent();
+								buf.line("]);");
+							}
+						}
+					}
+
+					buf.line("return _el;");
 					buf.dedent();
-					buf.line("]),");
+					buf.line("})(),");
 				}
 			}
 			IRNode::Component(comp) => emit_component(comp, buf, target, scoped_hash),
@@ -223,14 +326,19 @@ fn emit_component(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildTarge
 			ClientDirective::Idle => "idle",
 			ClientDirective::Media(m) => m,
 		};
-		buf.line(format!(
-			"h('div', {{ 'data-flare-island': '{}', 'data-flare-client': '{}' }}, [",
-			comp.name, dir_str
-		));
+		buf.line("(() => {");
+		buf.indent();
+		buf.line("const _el = document.createElement('div');");
+		buf.line(format!("_el.setAttribute('data-flare-island', '{}');", comp.name));
+		buf.line(format!("_el.setAttribute('data-flare-client', '{}');", dir_str));
+		buf.line("insert(_el, [");
 		buf.indent();
 		buf.line(format!("renderComponent({}, {{ {} }}),", comp.name, props_str));
 		buf.dedent();
-		buf.line("]),");
+		buf.line("]);");
+		buf.line("return _el;");
+		buf.dedent();
+		buf.line("})(),");
 		return;
 	}
 

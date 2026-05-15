@@ -1,4 +1,5 @@
 let currentEffect = null;
+let currentOwner = null;
 const pendingEffects = new Set();
 let batchDepth = 0;
 
@@ -12,6 +13,23 @@ function flushBatch() {
 	pendingEffects.clear();
 	for (const eff of effects) {
 		if (eff._dirty) eff._run();
+	}
+}
+
+export function root(fn) {
+	const prevOwner = currentOwner;
+	const prevEffect = currentEffect;
+	const owner = { _cleanups: [] };
+	currentOwner = owner;
+	currentEffect = null;
+	try {
+		return fn(() => {
+			for (const c of owner._cleanups) c();
+			owner._cleanups = [];
+		});
+	} finally {
+		currentOwner = prevOwner;
+		currentEffect = prevEffect;
 	}
 }
 
@@ -50,16 +68,22 @@ export function derived(fn) {
 
 	const memo = {
 		_subs: new Set(),
+		_cleanups: [],
 		_dirty: true,
 		_run: () => {
 			for (const s of memo._subs) s._subs.delete(memo);
 			memo._subs.clear();
-			const prev = currentEffect;
+			for (const c of memo._cleanups) c();
+			memo._cleanups = [];
+			const prevEffect = currentEffect;
+			const prevOwner = currentOwner;
 			currentEffect = memo;
+			currentOwner = memo;
 			try {
 				value = fn();
 			} finally {
-				currentEffect = prev;
+				currentEffect = prevEffect;
+				currentOwner = prevOwner;
 			}
 			memo._dirty = false;
 			for (const sub of subs) {
@@ -73,8 +97,14 @@ export function derived(fn) {
 		_dispose: () => {
 			for (const s of memo._subs) s._subs.delete(memo);
 			memo._subs.clear();
+			for (const c of memo._cleanups) c();
+			memo._cleanups = [];
 		},
 	};
+
+	if (currentOwner) {
+		currentOwner._cleanups.push(memo._dispose);
+	}
 
 	const read = () => {
 		if (currentEffect) {
@@ -97,6 +127,7 @@ export function effect(fn) {
 
 	const eff = {
 		_subs: new Set(),
+		_cleanups: [],
 		_dirty: true,
 		_run: () => {
 			if (typeof cleanup === "function") {
@@ -105,13 +136,18 @@ export function effect(fn) {
 			}
 			for (const s of eff._subs) s._subs.delete(eff);
 			eff._subs.clear();
-			const prev = currentEffect;
+			for (const c of eff._cleanups) c();
+			eff._cleanups = [];
+			const prevEffect = currentEffect;
+			const prevOwner = currentOwner;
 			currentEffect = eff;
+			currentOwner = eff;
 			try {
 				const ret = fn();
 				if (typeof ret === "function") cleanup = ret;
 			} finally {
-				currentEffect = prev;
+				currentEffect = prevEffect;
+				currentOwner = prevOwner;
 			}
 			eff._dirty = false;
 		},
@@ -122,8 +158,14 @@ export function effect(fn) {
 			}
 			for (const s of eff._subs) s._subs.delete(eff);
 			eff._subs.clear();
+			for (const c of eff._cleanups) c();
+			eff._cleanups = [];
 		},
 	};
+
+	if (currentOwner) {
+		currentOwner._cleanups.push(eff._dispose);
+	}
 
 	eff._run();
 	return eff;
@@ -139,20 +181,12 @@ export function batch(fn) {
 	}
 }
 
-export function $if(condition, consequent, alternate) {
-	return () => {
-		const c = typeof condition === "function" ? condition() : condition;
-		if (c) return typeof consequent === "function" ? consequent() : consequent;
-		return typeof alternate === "function" ? alternate() : alternate || [];
-	};
-}
-
-export function $each(iterable, keyFn, fn) {
-	return () => {
-		const items = typeof iterable === "function" ? iterable() : iterable;
-		return items.map((item, i) => {
-			const key = keyFn ? keyFn(item, i) : i;
-			return { __flare_key: key, nodes: fn(item, i) };
-		});
-	};
+export function untrack(fn) {
+	const prevEffect = currentEffect;
+	currentEffect = null;
+	try {
+		return fn();
+	} finally {
+		currentEffect = prevEffect;
+	}
 }

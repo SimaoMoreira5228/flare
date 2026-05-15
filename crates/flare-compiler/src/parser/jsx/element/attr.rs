@@ -63,7 +63,10 @@ impl Parser<'_> {
 			self.advance();
 			self.skip_ws();
 			let raw = self.read_attr_value_internal();
-			let attr_value = if attr_name.starts_with("on") && attr_name.len() > 2 && attr_name.chars().nth(2).unwrap().is_ascii_uppercase() {
+			let attr_value = if attr_name.starts_with("on")
+				&& attr_name.len() > 2
+				&& attr_name.chars().nth(2).unwrap().is_ascii_uppercase()
+			{
 				AttrValue::Event {
 					event: attr_name[2..].to_lowercase(),
 					handler: raw,

@@ -1,12 +1,14 @@
 use std::hint::black_box;
 
-use criterion::{criterion_group, criterion_main, Criterion};
-use flare_compiler::{codegen::BuildTarget, Compiler, parser::SourceFile};
+use criterion::{Criterion, criterion_group, criterion_main};
+use flare_compiler::Compiler;
+use flare_compiler::codegen::BuildTarget;
+use flare_compiler::parser::SourceFile;
 
 fn bench_compiler(c: &mut Criterion) {
-    let mut group = c.benchmark_group("flare-compiler");
-    
-    let jsx_source = r#"
+	let mut group = c.benchmark_group("flare-compiler");
+
+	let jsx_source = r#"
         function Counter() {
             const count = $signal(0);
             return (
@@ -19,7 +21,7 @@ fn bench_compiler(c: &mut Criterion) {
         }
     "#;
 
-    let fl_source = r#"
+	let fl_source = r#"
         <script>
             let count = $signal(0);
             let doubled = $derived(() => count() * 2);
@@ -38,7 +40,7 @@ fn bench_compiler(c: &mut Criterion) {
         </div>
     "#;
 
-    let remote_source = r#"
+	let remote_source = r#"
         import { query, command } from 'flare/remote';
         import * as v from 'valibot';
 
@@ -51,31 +53,31 @@ fn bench_compiler(c: &mut Criterion) {
         });
     "#;
 
-    group.bench_function("compile_jsx", |b| {
-        let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
-        b.iter(|| {
-            let source = SourceFile::Jsx(jsx_source.to_string());
-            compiler.compile(black_box(source)).unwrap()
-        });
-    });
+	group.bench_function("compile_jsx", |b| {
+		let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
+		b.iter(|| {
+			let source = SourceFile::Jsx(jsx_source.to_string());
+			compiler.compile(black_box(source)).unwrap()
+		});
+	});
 
-    group.bench_function("compile_fl", |b| {
-        let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
-        b.iter(|| {
-            let source = SourceFile::Fl(fl_source.to_string());
-            compiler.compile(black_box(source)).unwrap()
-        });
-    });
+	group.bench_function("compile_fl", |b| {
+		let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
+		b.iter(|| {
+			let source = SourceFile::Fl(fl_source.to_string());
+			compiler.compile(black_box(source)).unwrap()
+		});
+	});
 
-    group.bench_function("compile_remote", |b| {
-        let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
-        b.iter(|| {
-            let source = SourceFile::Remote(remote_source.to_string());
-            compiler.compile(black_box(source)).unwrap()
-        });
-    });
+	group.bench_function("compile_remote", |b| {
+		let compiler = Compiler::new().target(BuildTarget::Client).optimize(true);
+		b.iter(|| {
+			let source = SourceFile::Remote(remote_source.to_string());
+			compiler.compile(black_box(source)).unwrap()
+		});
+	});
 
-    group.finish();
+	group.finish();
 }
 
 criterion_group!(benches, bench_compiler);

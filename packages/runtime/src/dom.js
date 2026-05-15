@@ -1,199 +1,195 @@
-import { signal, derived, effect, batch, $if, $each } from "./signals.js";
+import { effect, root } from "./signals.js";
 
-export { signal, derived, effect, batch, $if, $each };
+export function template(html) {
+	const t = document.createElement("template");
+	t.innerHTML = html;
+	return () => t.content.cloneNode(true);
+}
 
-const fxMap = new WeakMap();
+export function insert(parent, accessor, anchor = null) {
+	if (typeof accessor !== "function") {
+		const val = accessor;
+		const nodes = Array.isArray(val)
+			? val
+			: [val instanceof Node ? val : document.createTextNode(String(val))];
+		for (const node of nodes) parent.insertBefore(node, anchor);
+		return nodes;
+	}
 
-// SAFETY: `value`, `checked`, `indeterminate`, `selected` are IDL properties,
-// not HTML attributes. Setting via setAttribute sets the default, not the live value.
-const IDL_PROPS = new Set([
-	"value",
-	"checked",
-	"indeterminate",
-	"selected",
-	"htmlFor",
-]);
+	let currentNodes = [];
 
-export function h(tag, attrs, children) {
-	const el = document.createElement(tag);
-	if (attrs) {
-		const fxList = [];
-		for (const [key, val] of Object.entries(attrs)) {
-			if (key.startsWith("on") && typeof val === "function") {
-				el.addEventListener(key.slice(2).toLowerCase(), val);
-			} else if (typeof val === "function") {
-				const fx = effect(() => applyAttr(el, key, val()));
-				fxList.push(fx);
+	effect(() => {
+		const val = accessor();
+		const newNodes = [];
+		const flatten = (v) => {
+			if (v == null) return;
+			if (Array.isArray(v)) {
+				for (const item of v) flatten(item);
+			} else if (v instanceof Node) {
+				newNodes.push(v);
 			} else {
-				applyAttr(el, key, val);
+				newNodes.push(document.createTextNode(String(v)));
 			}
+		};
+		flatten(val);
+
+		if (newNodes.length === 0 && currentNodes.length === 0) return;
+
+		if (
+			currentNodes.length === 1 &&
+			currentNodes[0].nodeType === 3 &&
+			newNodes.length === 1 &&
+			newNodes[0].nodeType === 3
+		) {
+			currentNodes[0].nodeValue = newNodes[0].nodeValue;
+			return;
 		}
-		if (fxList.length > 0) fxMap.set(el, fxList);
-	}
-	if (children) {
-		for (const child of children) appendChild(el, child);
-	}
-	return el;
+
+		reconcileArrays(parent, currentNodes, newNodes, anchor);
+		currentNodes = newNodes;
+	});
 }
 
-function applyAttr(el, key, val) {
-	if (key === "className" || key === "class") {
-		el.className = val ?? "";
-	} else if (key === "style" && typeof val === "object") {
-		Object.assign(el.style, val);
-	} else if (IDL_PROPS.has(key)) {
-		el[key] = val;
-	} else if (typeof val === "boolean") {
-		if (val) el.setAttribute(key, "");
-		else el.removeAttribute(key);
-	} else if (val != null) {
-		el.setAttribute(key, String(val));
+function reconcileArrays(parent, a, b, anchor) {
+	let aEnd = a.length;
+	let bEnd = b.length;
+	let aStart = 0;
+	let bStart = 0;
+	let map = null;
+
+	while (aStart < aEnd && bStart < bEnd && a[aStart] === b[bStart]) {
+		aStart++;
+		bStart++;
+	}
+
+	while (aStart < aEnd && bStart < bEnd && a[aEnd - 1] === b[bEnd - 1]) {
+		aEnd--;
+		bEnd--;
+	}
+
+	if (aStart === aEnd) {
+		const nextNode = bEnd < b.length ? b[bEnd] : anchor;
+		for (let i = bStart; i < bEnd; i++) {
+			parent.insertBefore(b[i], nextNode);
+		}
+	} else if (bStart === bEnd) {
+		for (let i = aStart; i < aEnd; i++) {
+			a[i].remove();
+		}
 	} else {
-		el.removeAttribute(key);
+		map = new Map();
+		for (let i = aStart; i < aEnd; i++) {
+			map.set(a[i], i);
+		}
+
+		let nextNode = bEnd < b.length ? b[bEnd] : anchor;
+
+		for (let i = bEnd - 1; i >= bStart; i--) {
+			const node = b[i];
+			const oldIndex = map.get(node);
+			if (oldIndex !== undefined) {
+				map.delete(node);
+				parent.insertBefore(node, nextNode);
+			} else {
+				parent.insertBefore(node, nextNode);
+			}
+			nextNode = node;
+		}
+
+		for (const node of map.keys()) {
+			node.remove();
+		}
 	}
 }
 
-function appendChild(parent, child) {
-	if (child == null) return;
-	if (typeof child === "function") {
-		const anchor = document.createComment("");
-		parent.appendChild(anchor);
-		const fx = effect(() => {
-			const val = child();
+export function $if(condition, consequent, alternate) {
+	let currentBranch;
+	let currentNodes = [];
+	let dispose = null;
 
-			const normalized = [];
-			const flatten = (items, currentKey = null) => {
-				for (const item of Array.isArray(items) ? items : [items]) {
-					if (item == null) continue;
-					if (typeof item === "object" && "__flare_key" in item) {
-						flatten(item.nodes, item.__flare_key);
-					} else {
-						const n =
-							item instanceof Node
-								? item
-								: document.createTextNode(String(item));
-						n.__flare_key = currentKey;
-						normalized.push(n);
-					}
-				}
-			};
-			flatten(val);
+	return () => {
+		const val = typeof condition === "function" ? condition() : condition;
+		const nextBranch = val ? 1 : 0;
+		if (currentBranch === nextBranch) {
+			return currentNodes;
+		}
 
-			const live = [];
-			const liveMap = new Map();
-			const unkeyedLive = [];
+		if (dispose) dispose();
 
-			let cursor = anchor.nextSibling;
-			while (cursor) {
-				live.push(cursor);
-				const k = cursor.__flare_key;
-				if (k != null) {
-					if (!liveMap.has(k)) liveMap.set(k, []);
-					liveMap.get(k).push(cursor);
-				} else {
-					unkeyedLive.push(cursor);
-				}
-				cursor = cursor.nextSibling;
-			}
-
-			let insertAfter = anchor;
-			for (let i = 0; i < normalized.length; i++) {
-				const nextNode = normalized[i];
-				const key = nextNode.__flare_key;
-
-				let existing = null;
-				if (key != null && liveMap.has(key)) {
-					const arr = liveMap.get(key);
-					if (arr.length > 0) {
-						existing = arr.shift();
-					}
-				} else if (key == null && unkeyedLive.length > 0) {
-					existing = unkeyedLive.shift();
-				}
-
-				if (existing && existing !== nextNode) {
-					if (
-						existing.nodeType === nextNode.nodeType &&
-						existing.nodeName === nextNode.nodeName
-					) {
-						if (
-							existing.nodeType === 3 &&
-							existing.nodeValue !== nextNode.nodeValue
-						) {
-							existing.nodeValue = nextNode.nodeValue;
-						}
-					} else {
-						existing = null;
-					}
-				}
-
-				const nodeToInsert = existing || nextNode;
-				if (insertAfter.nextSibling !== nodeToInsert) {
-					parent.insertBefore(nodeToInsert, insertAfter.nextSibling);
-				}
-				insertAfter = nodeToInsert;
-				nodeToInsert.__flare_reused = true;
-			}
-
-			for (const node of live) {
-				if (!node.__flare_reused) {
-					disposeFx(node);
-					node.remove();
-				} else {
-					node.__flare_reused = false;
-				}
-			}
+		let nodes;
+		root((cleanup) => {
+			dispose = cleanup;
+			const fn = val ? consequent : alternate;
+			nodes = fn ? fn() : [];
+			if (!Array.isArray(nodes)) nodes = [nodes];
 		});
-		fxMap.set(anchor, fx);
-		return;
-	}
-	if (typeof child === "string" || typeof child === "number") {
-		parent.appendChild(document.createTextNode(String(child)));
-	} else if (child instanceof Node) {
-		parent.appendChild(child);
-	} else if (Array.isArray(child)) {
-		for (const c of child) appendChild(parent, c);
-	}
+
+		currentBranch = nextBranch;
+		currentNodes = nodes;
+		return currentNodes;
+	};
 }
 
-function disposeFx(node) {
-	if (node.nodeType === 8) {
-		const fx = fxMap.get(node);
-		if (fx) {
-			fx._dispose();
-			fxMap.delete(node);
-		}
-	} else if (node.nodeType === 1) {
-		const fxList = fxMap.get(node);
-		if (fxList) {
-			for (const fx of fxList) fx._dispose();
-			fxMap.delete(node);
-		}
-	}
-	let child = node.firstChild;
-	while (child) {
-		const next = child.nextSibling;
-		disposeFx(child);
-		child = next;
-	}
-}
+export function $each(iterable, keyFn, mapFn) {
+	let currentKeys = [];
+	let currentNodes = [];
+	let currentDisposers = [];
 
-export function text(value) {
-	return document.createTextNode(String(value));
+	return () => {
+		const newItems = typeof iterable === "function" ? iterable() : iterable;
+		const newKeys = newItems.map((item, i) => (keyFn ? keyFn(item, i) : i));
+		const newNodes = [];
+		const newDisposers = [];
+
+		const oldKeyMap = new Map();
+		for (let i = 0; i < currentKeys.length; i++) {
+			oldKeyMap.set(currentKeys[i], i);
+		}
+
+		for (let i = 0; i < newItems.length; i++) {
+			const key = newKeys[i];
+			const oldIndex = oldKeyMap.get(key);
+			if (oldIndex !== undefined) {
+				newNodes.push(currentNodes[oldIndex]);
+				newDisposers.push(currentDisposers[oldIndex]);
+				oldKeyMap.delete(key);
+			} else {
+				let nodes;
+				let dispose;
+				root((cleanup) => {
+					dispose = cleanup;
+					nodes = mapFn(newItems[i], i);
+					if (!Array.isArray(nodes)) nodes = [nodes];
+				});
+				newNodes.push(nodes);
+				newDisposers.push(dispose);
+			}
+		}
+
+		for (const index of oldKeyMap.values()) {
+			currentDisposers[index]();
+		}
+
+		currentKeys = newKeys;
+		currentNodes = newNodes;
+		currentDisposers = newDisposers;
+
+		return newNodes.flat();
+	};
 }
 
 export function mount(Component, target) {
 	const parent =
 		typeof target === "string" ? document.querySelector(target) : target;
 	if (!parent) throw new Error(`Flare mount target not found: ${target}`);
-	const result = Component();
-	if (Array.isArray(result)) {
-		for (const child of result) appendChild(parent, child);
-	} else if (result instanceof Node) {
-		parent.appendChild(result);
-	}
+	parent.innerHTML = "";
+	let dispose;
+	root((cleanup) => {
+		dispose = cleanup;
+		insert(parent, Component);
+	});
 	return () => {
-		disposeFx(parent);
+		dispose();
 		parent.innerHTML = "";
 	};
 }

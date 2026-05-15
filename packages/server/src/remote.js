@@ -113,18 +113,25 @@ export async function dispatchRemote(name, args) {
 }
 
 export async function handleRemoteRequest(req, pathname) {
-	const name = pathname.replace("/_flare/remote/", "");
-	if (!name) return null;
+	if (!pathname.startsWith("/_flare/remote/")) return null;
+	const name = pathname.slice(15);
+	if (!name || name.includes("/")) return null;
 
 	const body = await parseBody(req);
 	const result = await dispatchRemote(name, body.args || []);
 	return result;
 }
 
-function parseBody(req) {
-	return new Promise((resolve) => {
+function parseBody(req, limit = 1048576) {
+	return new Promise((resolve, reject) => {
 		let data = "";
+		let size = 0;
 		req.on("data", (chunk) => {
+			size += chunk.length;
+			if (size > limit) {
+				reject(new Error("Payload too large"));
+				return;
+			}
 			data += chunk;
 		});
 		req.on("end", () => {

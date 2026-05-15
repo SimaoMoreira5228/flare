@@ -18,11 +18,11 @@ const MIME = {
 export function createServer(opts = {}) {
 	const {
 		port = 3000,
-		routesDir = "src/routes",
+		manifest = [],
 		publicDir = "public",
 		dev = false,
 	} = opts;
-	const router = new Router(routesDir);
+	const router = new Router(manifest);
 	const handler = createRequestHandler(router, { publicDir, dev });
 	const server = createHttpServer(handler);
 	server.listen(port, () => {
@@ -160,10 +160,17 @@ async function tryRenderPage(_req, pathname, router, res) {
 	return true;
 }
 
-function parseBody(req) {
+function parseBody(req, limit = 1048576) {
 	return new Promise((resolve, reject) => {
 		let data = "";
+		let size = 0;
 		const onData = (chunk) => {
+			size += chunk.length;
+			if (size > limit) {
+				cleanup();
+				reject(new Error("Payload too large"));
+				return;
+			}
 			data += chunk;
 		};
 		const onEnd = () => {

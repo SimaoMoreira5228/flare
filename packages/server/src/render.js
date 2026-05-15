@@ -4,12 +4,14 @@ function escapeHtml(str) {
 	return String(str)
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;");
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;")
+		.replace(/'/g, "&#39;");
 }
 
-// Inline deferred resolver — avoids fragile Vite-internal import paths.
-// The script injects before page content so it runs before any island hydration.
-const DEFERRED_INLINE = `<script>
+function getDeferredInline(nonce) {
+	const n = nonce ? ` nonce="${nonce}"` : "";
+	return `<script${n}>
 window.__flare_deferred = {};
 document.addEventListener("DOMContentLoaded", function() {
 	for (var s of document.querySelectorAll('script[type="flare/defer"]')) {
@@ -25,14 +27,17 @@ document.addEventListener("DOMContentLoaded", function() {
 	}
 });
 </script>`;
+}
 
-export function renderPage(Component, props = {}) {
+export function renderPage(Component, props = {}, opts = {}) {
+	const nonceAttr = opts.nonce ? ` nonce="${opts.nonce}"` : "";
 	return new ReadableStream({
 		async start(controller) {
 			try {
 				const vnodes = Component(props);
-				const html = renderComponent(() => vnodes, {});
-				controller.enqueue(new TextEncoder().encode(html));
+				for await (const chunk of renderComponent(() => vnodes, {})) {
+					controller.enqueue(new TextEncoder().encode(chunk));
+				}
 			} catch (err) {
 				const errHtml = `<div data-flare-error>${escapeHtml(err.message)}</div>`;
 				controller.enqueue(new TextEncoder().encode(errHtml));
@@ -46,7 +51,7 @@ export function renderPage(Component, props = {}) {
 				) {
 					controller.enqueue(
 						new TextEncoder().encode(
-							`<script type="flare/defer" data-key="${key}">`,
+							`<script type="flare/defer" data-key="${key}"${nonceAttr}>`,
 						),
 					);
 					try {
@@ -71,11 +76,12 @@ export function renderLayout(Component, content) {
 }
 
 export function htmlDocument(bodyStream, opts = {}) {
-	const { viewTransition = true, title = "Flare App" } = opts;
+	const { viewTransition = true, title = "Flare App", nonce = "" } = opts;
 	const encoder = new TextEncoder();
+	const n = nonce ? ` nonce="${nonce}"` : "";
 
 	const transitionInline = viewTransition
-		? `<script>
+		? `<script${n}>
 if (document.startViewTransition) {
 	var orig = history.pushState;
 	history.pushState = function() {
@@ -97,7 +103,7 @@ if (document.startViewTransition) {
 <title>${escapeHtml(title)}</title>
 <meta name="view-transition" content="same-origin">
 ${transitionInline}
-${DEFERRED_INLINE}
+${getDeferredInline(nonce)}
 </head>
 <body>
 <div id="app">`;
