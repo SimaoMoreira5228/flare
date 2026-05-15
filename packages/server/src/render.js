@@ -7,6 +7,25 @@ function escapeHtml(str) {
 		.replace(/>/g, "&gt;");
 }
 
+// Inline deferred resolver — avoids fragile Vite-internal import paths.
+// The script injects before page content so it runs before any island hydration.
+const DEFERRED_INLINE = `<script>
+window.__flare_deferred = {};
+document.addEventListener("DOMContentLoaded", function() {
+	for (var s of document.querySelectorAll('script[type="flare/defer"]')) {
+		try {
+			for (var line of s.textContent.trim().split("\\n")) {
+				if (!line) continue;
+				var d = JSON.parse(line);
+				window.__flare_deferred[d.key] = d.data;
+				document.dispatchEvent(new CustomEvent("flare:deferred", { detail: d }));
+			}
+		} catch(e) {}
+		s.remove();
+	}
+});
+</script>`;
+
 export function renderPage(Component, props = {}) {
 	return new ReadableStream({
 		async start(controller) {
@@ -52,16 +71,16 @@ export function renderLayout(Component, content) {
 }
 
 export function htmlDocument(bodyStream, opts = {}) {
-	const { viewTransition = true } = opts;
+	const { viewTransition = true, title = "Flare App" } = opts;
 	const encoder = new TextEncoder();
+
 	const transitionInline = viewTransition
-		? `
-<script>
+		? `<script>
 if (document.startViewTransition) {
-	const orig = history.pushState;
+	var orig = history.pushState;
 	history.pushState = function() {
 		if (document.startViewTransition) {
-			document.startViewTransition(() => orig.apply(history, arguments));
+			document.startViewTransition(function() { return orig.apply(history, arguments); });
 		} else {
 			orig.apply(history, arguments);
 		}
@@ -75,12 +94,10 @@ if (document.startViewTransition) {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Flare App</title>
-<meta name="view-transition" content="same-origin">${transitionInline}
-<script type="module">
-import { initDeferredResolver } from '/@id/__x00__@flare/runtime/deferred';
-initDeferredResolver();
-</script>
+<title>${escapeHtml(title)}</title>
+<meta name="view-transition" content="same-origin">
+${transitionInline}
+${DEFERRED_INLINE}
 </head>
 <body>
 <div id="app">`;

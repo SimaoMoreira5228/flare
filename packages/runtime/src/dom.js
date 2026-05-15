@@ -44,28 +44,60 @@ function appendChild(parent, child) {
 	if (typeof child === "function") {
 		const anchor = document.createComment("");
 		parent.appendChild(anchor);
+		// TODO: key-by-value reconciliation for stable identity across reorders.
 		const fx = effect(() => {
-			let next = anchor.nextSibling;
-			while (next) {
-				const el = next;
-				next = el.nextSibling;
-				disposeFx(el);
-				el.remove();
-			}
 			const val = child();
-			if (Array.isArray(val)) {
-				for (const item of val.flat(Infinity)) {
-					const node =
-						item instanceof Node ? item : document.createTextNode(String(item));
-					parent.insertBefore(node, anchor.nextSibling);
+			const newChildren = Array.isArray(val)
+				? val.flat(Infinity)
+				: val != null
+					? [val]
+					: [];
+
+			const live = [];
+			let cursor = anchor.nextSibling;
+			while (cursor) {
+				live.push(cursor);
+				cursor = cursor.nextSibling;
+			}
+
+			const len = Math.max(live.length, newChildren.length);
+			let insertAfter = anchor;
+			for (let i = 0; i < len; i++) {
+				const existing = live[i];
+				const next = newChildren[i];
+
+				if (next == null || next === undefined) {
+					if (existing) {
+						disposeFx(existing);
+						existing.remove();
+					}
+					continue;
 				}
-			} else if (val instanceof Node) {
-				parent.insertBefore(val, anchor.nextSibling);
-			} else {
-				parent.insertBefore(
-					document.createTextNode(String(val)),
-					anchor.nextSibling,
-				);
+
+				const newNode =
+					next instanceof Node ? next : document.createTextNode(String(next));
+
+				if (!existing) {
+					const ref = insertAfter.nextSibling;
+					parent.insertBefore(newNode, ref);
+					insertAfter = newNode;
+				} else if (
+					existing.nodeType === newNode.nodeType &&
+					existing.nodeName === newNode.nodeName
+				) {
+					if (
+						existing.nodeType === 3 &&
+						existing.nodeValue !== newNode.textContent
+					) {
+						existing.nodeValue = String(next);
+					}
+					insertAfter = existing;
+				} else {
+					disposeFx(existing);
+					parent.insertBefore(newNode, existing);
+					existing.remove();
+					insertAfter = newNode;
+				}
 			}
 		});
 		fxMap.set(anchor, fx);

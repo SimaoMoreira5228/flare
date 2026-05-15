@@ -29,11 +29,10 @@ impl OptimizedIR {
 
 pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 	let static_nodes = analysis.static_nodes.clone();
-	let signal_readers = reader_map_from_graph(&analysis.dep_graph, &analysis.component.signals);
 	let mut component = analysis.component;
 
 	let hoisted_count = hoist_static_subtrees(&mut component, &static_nodes);
-	let dead_signals_removed = eliminate_dead_signals(&mut component, &signal_readers);
+	let dead_signals_removed = eliminate_dead_signals(&mut component, &analysis.signal_readers);
 	let inlined_derived = mark_inlinable_derived(&mut component);
 	let collapsed_text = collapse_adjacent_text(&mut component);
 	let dead_effects_removed = eliminate_dead_effects(&mut component);
@@ -52,16 +51,6 @@ fn eliminate_dead_effects(component: &mut ComponentIR) -> u32 {
 	let before = component.effects.len();
 	component.effects.retain(|e| !e.body.trim().is_empty());
 	(before - component.effects.len()) as u32
-}
-
-fn reader_map_from_graph(dep_graph: &DepGraph, signals: &[SignalDecl]) -> HashMap<NodeId, Vec<NodeId>> {
-	let mut map = HashMap::new();
-	for sig in signals {
-		let readers = dep_graph.signal_readers(sig.id);
-		map.entry(sig.id)
-			.or_insert(if readers.is_empty() { Vec::new() } else { readers.clone() });
-	}
-	map
 }
 
 fn hoist_static_subtrees(component: &mut ComponentIR, static_nodes: &HashSet<NodeId>) -> u32 {

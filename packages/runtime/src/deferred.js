@@ -1,56 +1,46 @@
-const deferred = {};
-let initialized = false;
+// Deferred data runtime — reads from window.__flare_deferred (set by SSR inline script)
+// or falls back to scanning remaining script[type="flare/defer"] nodes.
 
 export function initDeferredResolver() {
-	if (initialized) return;
-	initialized = true;
-	processScripts();
-	const observer = new MutationObserver(() => processScripts());
-	observer.observe(document.documentElement, {
-		childList: true,
-		subtree: true,
-	});
+	if (initDeferredResolver._done) return;
+	initDeferredResolver._done = true;
+
+	if (typeof window !== "undefined" && window.__flare_deferred) {
+		// Already resolved by SSR inline script — process remaining nodes
+		for (const s of document.querySelectorAll('script[type="flare/defer"]')) {
+			try {
+				for (const line of s.textContent.trim().split("\n")) {
+					if (!line) continue;
+					const { key, data } = JSON.parse(line);
+					window.__flare_deferred[key] = data;
+				}
+			} catch {
+				/* skip */
+			}
+			s.remove();
+		}
+	}
 }
 
 export function getDeferredData(key) {
-	const data = deferred[key];
-	delete deferred[key];
+	if (typeof window === "undefined" || !window.__flare_deferred)
+		return undefined;
+	const data = window.__flare_deferred[key];
+	delete window.__flare_deferred[key];
 	return data;
 }
 
 export function onDeferredData(key, callback) {
-	if (key in deferred) {
-		callback(deferred[key]);
-		delete deferred[key];
+	const data = getDeferredData(key);
+	if (data !== undefined) {
+		callback(data);
 		return;
 	}
 	const handler = (e) => {
 		if (e.detail.key === key) {
 			callback(e.detail.data);
-			delete deferred[key];
 			document.removeEventListener("flare:deferred", handler);
 		}
 	};
 	document.addEventListener("flare:deferred", handler);
-}
-
-function processScripts() {
-	for (const script of document.querySelectorAll(
-		'script[type="flare/defer"]',
-	)) {
-		try {
-			const lines = script.textContent.trim().split("\n");
-			for (const line of lines) {
-				if (!line) continue;
-				const { key, data } = JSON.parse(line);
-				deferred[key] = data;
-				document.dispatchEvent(
-					new CustomEvent("flare:deferred", { detail: { key, data } }),
-				);
-			}
-		} catch {
-			// skip malformed scripts
-		}
-		script.remove();
-	}
 }

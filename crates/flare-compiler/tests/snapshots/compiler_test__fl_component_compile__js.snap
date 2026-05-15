@@ -8,19 +8,19 @@ export default function (props = {}) {
 	const count = signal(0);
 	const doubled = derived(() => (count() * 2));
 	return [
-		h('div', { class: "d4205cef569625c4_counter" }, [
-			h('h1', {}, [
+		h('div', { class: "counter", 'data-flare-scope': "d4205cef569625c4" }, [
+			h('h1', { 'data-flare-scope': "d4205cef569625c4" }, [
 				"Flare Component",
 			]),
-			h('p', {}, [
+			h('p', { 'data-flare-scope': "d4205cef569625c4" }, [
 				"Count:",
 				() => (count()),
 			]),
-			h('p', {}, [
+			h('p', { 'data-flare-scope': "d4205cef569625c4" }, [
 				"Doubled:",
 				() => (doubled()),
 			]),
-			h('button', { onClick: () => count.set(count() + 1) }, [
+			h('button', { onClick: () => count.set(count() + 1), 'data-flare-scope': "d4205cef569625c4" }, [
 				"+1",
 			]),
 			/* slot: footer */ null,

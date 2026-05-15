@@ -1,4 +1,7 @@
-// FIXME: Standard Schema validation for arguments
+// FIXME: Standard Schema ~standard.validate interface is not universally
+// supported by all schema libraries. Zod uses .safeParse(), not ~standard.
+// TODO: Use the Standard Schema spec (https://standardschema.dev) once stable —
+// for now we call schema["~standard"]?.validate() and fall back to schema.parse?.()
 
 const handlers = new Map();
 
@@ -51,6 +54,30 @@ function register(name, fn, opts) {
 	return { name, ...opts };
 }
 
+async function validateArgs(schema, arg) {
+	if (!schema) return null;
+	const std = schema["~standard"];
+	if (std) {
+		const result = await std.validate(arg);
+		if (result.issues) return result.issues;
+		return null;
+	}
+	if (typeof schema.safeParse === "function") {
+		const result = schema.safeParse(arg);
+		if (!result.success)
+			return result.error?.issues ?? [{ message: "Validation failed" }];
+		return null;
+	}
+	if (typeof schema.parse === "function") {
+		try {
+			schema.parse(arg);
+		} catch (err) {
+			return [{ message: err.message }];
+		}
+	}
+	return null;
+}
+
 export async function dispatchRemote(name, args) {
 	const entry = handlers.get(name);
 	if (!entry) {
@@ -58,6 +85,10 @@ export async function dispatchRemote(name, args) {
 			status: 404,
 			body: { error: `Remote function '${name}' not found` },
 		};
+	}
+	const issues = await validateArgs(entry.opts.schema, args[0]);
+	if (issues) {
+		return { status: 422, body: { error: "Validation failed", issues } };
 	}
 	try {
 		const result = await entry.fn(...(args || []));

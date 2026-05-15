@@ -1,6 +1,6 @@
 export { signal, derived, effect, batch, $if, $each } from "./signals.js";
 export { h, text, mount } from "./dom.js";
-export { hydrate, registerIsland, destroyAll } from "./hydrate.js";
+export { hydrate } from "./hydrate.js";
 export {
 	initDeferredResolver,
 	getDeferredData,

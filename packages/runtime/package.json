@@ -10,7 +10,8 @@
 		"./signals": "./src/signals.js",
 		"./hydrate": "./src/hydrate.js",
 		"./deferred": "./src/deferred.js",
-		"./remote": "./src/remote.js"
+		"./remote": "./src/remote.js",
+		"./test": "./src/test.js"
 	},
 	"files": [
 		"src"

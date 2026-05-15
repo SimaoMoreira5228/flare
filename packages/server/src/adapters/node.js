@@ -1,6 +1,6 @@
 import { createServer as createHttpServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, normalize } from "node:path";
 import { Router } from "@flare/router";
 import { renderPage, htmlDocument } from "../render.js";
 import { handleRemoteRequest } from "../remote.js";
@@ -35,7 +35,7 @@ export function createRequestHandler(router, opts = {}) {
 	const { publicDir = "public", dev = false } = opts;
 	return async (req, res) => {
 		try {
-			const url = new URL(req.url, "http://localhost");
+			const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 			const pathname = url.pathname;
 
 			if (pathname.startsWith("/_flare/remote/") && req.method === "POST") {
@@ -64,13 +64,21 @@ export function createRequestHandler(router, opts = {}) {
 function tryServeStatic(_req, pathname, publicDir, dev, res) {
 	if (dev) return false;
 	const resolved = pathname === "/" ? "/index.html" : pathname;
-	const staticFile = join(publicDir, resolved);
-	if (existsSync(staticFile) && !staticFile.includes("..")) {
-		const ext = extname(staticFile);
+	const safe = normalize(join(publicDir, resolved));
+	// SAFETY: `normalize` resolves `..` and `join` rejects absolute embed.
+	// Double-check that the result is within publicDir to prevent path traversal.
+	if (
+		!safe.startsWith(`${normalize(publicDir)}/`) &&
+		!safe.startsWith(`${publicDir}/`)
+	) {
+		return false;
+	}
+	if (existsSync(safe)) {
+		const ext = extname(safe);
 		res.writeHead(200, {
 			"Content-Type": MIME[ext] || "application/octet-stream",
 		});
-		res.end(readFileSync(staticFile));
+		res.end(readFileSync(safe));
 		return true;
 	}
 	return false;
@@ -131,10 +139,11 @@ async function tryRenderPage(_req, pathname, router, res) {
 function parseBody(req) {
 	return new Promise((resolve, reject) => {
 		let data = "";
-		req.on("data", (chunk) => {
+		const onData = (chunk) => {
 			data += chunk;
-		});
-		req.on("end", () => {
+		};
+		const onEnd = () => {
+			cleanup();
 			try {
 				const ct = req.headers["content-type"] || "";
 				if (ct.includes("application/json")) resolve(JSON.parse(data));
@@ -147,7 +156,18 @@ function parseBody(req) {
 			} catch {
 				resolve(data);
 			}
-		});
-		req.on("error", reject);
+		};
+		const onError = (err) => {
+			cleanup();
+			reject(err);
+		};
+		const cleanup = () => {
+			req.removeListener("data", onData);
+			req.removeListener("end", onEnd);
+			req.removeListener("error", onError);
+		};
+		req.on("data", onData);
+		req.on("end", onEnd);
+		req.on("error", onError);
 	});
 }

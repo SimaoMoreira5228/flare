@@ -1,52 +1,27 @@
 use std::collections::{HashMap, HashSet};
 
 use miette::Result;
-use petgraph::graph::NodeIndex;
 
 use crate::ir::*;
 
 pub struct AnalysisResult {
 	pub component: ComponentIR,
-	pub dep_graph: DepGraph,
+
+	pub signal_readers: HashMap<NodeId, Vec<NodeId>>,
 	pub static_nodes: HashSet<NodeId>,
 }
 
 pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 	let signal_names: HashMap<String, NodeId> = component.signals.iter().map(|s| (s.name.clone(), s.id)).collect();
 
-	let mut dep_graph = DepGraph::new();
-	let mut node_to_graph: HashMap<NodeId, NodeIndex> = HashMap::new();
+	let mut signal_readers: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
 	let mut static_nodes: HashSet<NodeId> = HashSet::new();
-
-	for sig in &component.signals {
-		let idx = dep_graph.add_node(DepNode::Signal(sig.id));
-		node_to_graph.insert(sig.id, idx);
-	}
-	for d in &component.derived {
-		let idx = dep_graph.add_node(DepNode::Derived(d.id));
-		node_to_graph.insert(d.id, idx);
-	}
-	for e in &component.effects {
-		let idx = dep_graph.add_node(DepNode::Effect(e.id));
-		node_to_graph.insert(e.id, idx);
-	}
 
 	let mut walk = |node: &IRNode| {
 		let nid = node.id();
 		let deps = resolve_node_dependencies(node, &signal_names);
-		let n_idx = dep_graph.add_node(DepNode::IRNode(nid));
-		node_to_graph.insert(nid, n_idx);
-		for &dep_signal_id in &deps {
-			if let Some(&sig_idx) = node_to_graph.get(&dep_signal_id) {
-				dep_graph.add_edge(
-					sig_idx,
-					n_idx,
-					DepEdge {
-						reader_node: nid,
-						weight: DepEdgeKind::SignalRead,
-					},
-				);
-			}
+		for &dep_sig_id in &deps {
+			signal_readers.entry(dep_sig_id).or_default().push(nid);
 		}
 		if deps.is_empty()
 			&& (matches!(node, IRNode::Text(_))
@@ -61,48 +36,22 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 	crate::ir::walk::walk_nodes(&component.root, &mut walk);
 
 	for d in &component.derived {
-		if let Some(&d_idx) = node_to_graph.get(&d.id) {
-			let deps = extract_signal_ids_from_expr(&d.body, &signal_names);
-			for &dep_sig_id in &deps {
-				if let Some(&sig_idx) = node_to_graph.get(&dep_sig_id) {
-					dep_graph.add_edge(
-						sig_idx,
-						d_idx,
-						DepEdge {
-							reader_node: d.id,
-							weight: DepEdgeKind::SignalRead,
-						},
-					);
-				}
-			}
+		let deps = extract_signal_ids_from_expr(&d.body, &signal_names);
+		for &dep_sig_id in &deps {
+			signal_readers.entry(dep_sig_id).or_default().push(d.id);
 		}
 	}
 
 	for e in &component.effects {
-		if let Some(&e_idx) = node_to_graph.get(&e.id) {
-			let deps = extract_signal_ids_from_expr(&e.body, &signal_names);
-			for &dep_sig_id in &deps {
-				if let Some(&sig_idx) = node_to_graph.get(&dep_sig_id) {
-					dep_graph.add_edge(
-						sig_idx,
-						e_idx,
-						DepEdge {
-							reader_node: e.id,
-							weight: DepEdgeKind::EffectTrigger,
-						},
-					);
-				}
-			}
+		let deps = extract_signal_ids_from_expr(&e.body, &signal_names);
+		for &dep_sig_id in &deps {
+			signal_readers.entry(dep_sig_id).or_default().push(e.id);
 		}
-	}
-
-	if dep_graph.has_cycle() {
-		miette::bail!("Reactive dependency graph contains a cycle");
 	}
 
 	Ok(AnalysisResult {
 		component,
-		dep_graph,
+		signal_readers,
 		static_nodes,
 	})
 }

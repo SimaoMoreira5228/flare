@@ -21,27 +21,6 @@ where
 	}
 }
 
-pub fn walk_expressions<F>(nodes: &[IRNode], f: &mut F)
-where
-	F: FnMut(&str),
-{
-	walk_nodes(nodes, &mut |node: &IRNode| match node {
-		IRNode::ReactiveText(n) => f(&n.expression),
-		IRNode::Element(n) => {
-			for attr in &n.attrs {
-				match &attr.value {
-					AttrValue::Dynamic { expression, .. } => f(expression),
-					AttrValue::Event { handler, .. } => f(handler),
-					_ => {}
-				}
-			}
-		}
-		IRNode::BlockIf(n) => f(&n.condition),
-		IRNode::BlockEach(n) => f(&n.iterable),
-		_ => {}
-	});
-}
-
 pub fn flatten_nodes<'a>(nodes: &'a [IRNode], acc: &mut Vec<&'a IRNode>) {
 	for node in nodes {
 		acc.push(node);
@@ -71,21 +50,6 @@ impl IRNode {
 			IRNode::BlockIf(n) => n.id,
 			IRNode::BlockEach(n) => n.id,
 			IRNode::Fragment(n) => n.id,
-		}
-	}
-
-	pub fn walk_children(&self, f: &mut dyn FnMut(&[IRNode])) {
-		match self {
-			IRNode::Element(n) => f(&n.children),
-			IRNode::Component(n) => f(&n.children),
-			IRNode::Fragment(n) => f(&n.children),
-			IRNode::BlockIf(n) => {
-				f(&n.consequent);
-				f(&n.alternate);
-			}
-			IRNode::BlockEach(n) => f(&n.body),
-			IRNode::Slot(n) => f(&n.fallback),
-			_ => {}
 		}
 	}
 }

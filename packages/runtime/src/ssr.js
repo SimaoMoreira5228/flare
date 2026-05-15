@@ -50,10 +50,11 @@ function emitNode(node) {
 		return escapeHtml(node);
 	if (typeof node === "function") {
 		const val = node();
-		if (Array.isArray(val)) return val.map(emitNode).join("");
+		if (Array.isArray(val)) return val.flat(Infinity).map(emitNode).join("");
+		if (val == null) return "";
 		return escapeHtml(String(val));
 	}
 	if (node.__html) return node.__html;
-	if (Array.isArray(node)) return node.map(emitNode).join("");
+	if (Array.isArray(node)) return node.flat(Infinity).map(emitNode).join("");
 	return String(node);
 }

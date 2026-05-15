@@ -71,7 +71,8 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 		buf.line_raw("import { renderComponent } from '@flare/runtime/server';");
 	}
 
-	emit_hoisted_nodes(&component.root, &mut buf);
+	let scoped_hash = component.styles.first().map(|s| s.hash.as_str());
+	emit_hoisted_nodes(&component.root, &mut buf, scoped_hash);
 
 	buf.line_raw("export default function (props = {}) {");
 	buf.indent();
@@ -93,7 +94,6 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 
 	buf.line("return [");
 	buf.indent();
-	let scoped_hash = component.styles.first().map(|s| s.hash.as_str());
 	emit_nodes(&component.root, &mut buf, target, scoped_hash);
 	buf.dedent();
 	buf.line("];");
@@ -110,7 +110,12 @@ pub fn codegen(opt: OptimizedIR, target: BuildTarget) -> Result<CodegenOutput> {
 	})
 }
 
-fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer) {
+fn emit_hoisted_nodes(nodes: &[IRNode], buf: &mut CodeBuffer, scoped_hash: Option<&str>) {
+	// HACK: don't hoist when scoped styles exist — hoisted nodes don't get
+
+	if scoped_hash.is_some() {
+		return;
+	}
 	let mut all_nodes = Vec::new();
 	walk::flatten_nodes(nodes, &mut all_nodes);
 	for node in &all_nodes {
@@ -231,23 +236,17 @@ fn emit_component(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildTarge
 }
 
 fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> String {
-	if attrs.is_empty() {
-		return "{}".to_string();
-	}
-	let parts: Vec<String> = attrs
+	let mut parts: Vec<String> = attrs
 		.iter()
 		.map(|a| {
 			let name = a.name.as_str();
 			if let Some(class_name) = name.strip_prefix("class:") {
-				let prefixed = scoped_hash
-					.map(|h| format!("{}_{}", h, class_name))
-					.unwrap_or_else(|| class_name.to_string());
 				match &a.value {
-					AttrValue::Static(val) if val == "true" => format!("class: {:?}", prefixed),
+					AttrValue::Static(val) if val == "true" => format!("class: {:?}", class_name),
 					AttrValue::Dynamic { expression, .. } => {
-						format!("class: {} ? {:?} : \"\"", expression, prefixed)
+						format!("class: {} ? {:?} : \"\"", expression, class_name)
 					}
-					_ => format!("class: {:?}", prefixed),
+					_ => format!("class: {:?}", class_name),
 				}
 			} else {
 				match &a.value {
@@ -260,7 +259,16 @@ fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> String {
 			}
 		})
 		.collect();
-	format!("{{ {} }}", parts.join(", "))
+
+	if let Some(hash) = scoped_hash {
+		parts.push(format!("'data-flare-scope': {:?}", hash));
+	}
+
+	if parts.is_empty() {
+		"{}".to_string()
+	} else {
+		format!("{{ {} }}", parts.join(", "))
+	}
 }
 
 fn capitalize(s: &str) -> String {
@@ -288,41 +296,33 @@ fn emit_scoped_css(component: &ComponentIR) -> Option<String> {
 	)
 }
 
-// HACK: text-based CSS selector rewriting — prefixes class/id selectors with hash.
+// HACK: text-based CSS selector rewriting — appends `[data-flare-scope="hash"]`
 
 fn rewrite_selectors(css: &str, hash: &str) -> String {
-	let scope = format!("[data-flare-scope=\"{}\"]", hash);
-	let mut out = String::with_capacity(css.len() + scope.len() * 4);
-	out.push_str(&scope);
-	out.push(' ');
+	let scope_attr = format!("[data-flare-scope=\"{}\"]", hash);
+	let mut out = String::with_capacity(css.len() + scope_attr.len() * 4);
 
-	let mut chars = css.chars().peekable();
-	let mut in_sel = true;
-	while let Some(c) = chars.next() {
+	for c in css.chars() {
 		match c {
 			'{' => {
-				in_sel = false;
+				let trimmed = out.trim_end().to_string();
+				out = trimmed;
+				out.push_str(&scope_attr);
 				out.push('{');
 			}
-			'}' => {
-				in_sel = true;
-				out.push('}');
-				out.push_str(&scope);
-				out.push(' ');
-				while matches!(chars.peek(), Some(' ' | '\t' | '\n')) {
-					chars.next();
-				}
-			}
-			',' if in_sel => {
+			',' => {
+				let trimmed = out.trim_end().to_string();
+				out = trimmed;
+				out.push_str(&scope_attr);
 				out.push(',');
-				out.push_str(&scope);
-				out.push(' ');
-				while matches!(chars.peek(), Some(' ' | '\t' | '\n')) {
-					chars.next();
-				}
 			}
 			_ => out.push(c),
 		}
+	}
+
+	let trimmed = css.trim();
+	if !trimmed.is_empty() && !trimmed.contains('{') {
+		out.push_str(&scope_attr);
 	}
 	out
 }
@@ -352,32 +352,38 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn rewrite_simple_selectors() {
-		let css = ".foo { color: red; }";
-		let result = rewrite_selectors(css, "abc123");
-		assert!(result.contains("[data-flare-scope=\"abc123\"] .foo"));
+	fn append_scope_to_class() {
+		let r = rewrite_selectors(".foo { color: red; }", "abc");
+		assert_eq!(r, ".foo[data-flare-scope=\"abc\"]{ color: red; }");
 	}
 
 	#[test]
-	fn rewrite_multiple_selectors() {
-		let css = ".a { x: 1; } .b { y: 2; }";
-		let result = rewrite_selectors(css, "h");
-
-		assert!(result.contains("[data-flare-scope=\"h\"] .a"));
-		assert!(result.contains("[data-flare-scope=\"h\"] .b"));
+	fn append_scope_to_element() {
+		let r = rewrite_selectors("button { x: 1; }", "h1");
+		assert_eq!(r, "button[data-flare-scope=\"h1\"]{ x: 1; }");
 	}
 
 	#[test]
-	fn rewrite_element_selector() {
-		let css = "button { font-size: 1rem; }";
-		let result = rewrite_selectors(css, "h1");
-		assert!(result.starts_with("[data-flare-scope=\"h1\"] button"));
+	fn append_scope_to_list() {
+		let r = rewrite_selectors(".a,.b { }", "x");
+		assert_eq!(r, ".a[data-flare-scope=\"x\"],.b[data-flare-scope=\"x\"]{ }");
 	}
 
 	#[test]
-	fn rewrite_selector_list() {
-		let css = ".a,.b { x: 1; }";
-		let result = rewrite_selectors(css, "x");
-		assert!(result.contains("[data-flare-scope=\"x\"] .a,[data-flare-scope=\"x\"] .b"));
+	fn scope_attr_in_js_object() {
+		let r = format_attrs_json(&[], Some("abc"));
+		assert!(r.contains("'data-flare-scope'"));
+		assert!(r.contains("abc"));
+	}
+
+	#[test]
+	fn scope_attr_alongside_existing() {
+		let attrs = [Attribute {
+			name: "class".into(),
+			value: AttrValue::Static("foo".into()),
+		}];
+		let r = format_attrs_json(&attrs, Some("abc"));
+		assert!(r.contains("class: \"foo\""));
+		assert!(r.contains("'data-flare-scope'"));
 	}
 }
