@@ -47,20 +47,22 @@ export function text(value) {
 	return escapeHtml(String(value));
 }
 
-export async function* renderComponent(fn, props) {
+export async function* renderComponent(fn, props, signal) {
 	yield "<!--f:c-->";
 	const result = fn(props || {});
 	if (Array.isArray(result)) {
 		for (const child of result) {
-			yield* emitNode(child);
+			if (signal?.aborted) break;
+			yield* emitNode(child, signal);
 		}
 	} else {
-		yield* emitNode(result);
+		yield* emitNode(result, signal);
 	}
 	yield "<!--/f:c-->";
 }
 
-async function* emitNode(node) {
+async function* emitNode(node, signal) {
+	if (signal?.aborted) return;
 	if (node == null) return;
 	if (typeof node === "string" || typeof node === "number") {
 		yield escapeHtml(node);
@@ -68,19 +70,24 @@ async function* emitNode(node) {
 	}
 	if (typeof node.then === "function") {
 		const val = await node;
-		yield* emitNode(val);
+		if (signal?.aborted) return;
+		yield* emitNode(val, signal);
 		return;
 	}
 	if (typeof node === "function") {
 		yield "<!--f:r-->";
 		const val = node();
 		if (Array.isArray(val)) {
-			for (const child of val.flat(Infinity)) yield* emitNode(child);
+			for (const child of val.flat(Infinity)) {
+				if (signal?.aborted) break;
+				yield* emitNode(child, signal);
+			}
 		} else if (val != null && typeof val === "object" && "__flare_key" in val) {
-			yield* emitNode(val.nodes);
+			yield* emitNode(val.nodes, signal);
 		} else if (val != null && typeof val.then === "function") {
 			const resolved = await val;
-			yield* emitNode(resolved);
+			if (signal?.aborted) return;
+			yield* emitNode(resolved, signal);
 		} else if (val != null) {
 			yield escapeHtml(String(val));
 		}
@@ -88,7 +95,7 @@ async function* emitNode(node) {
 		return;
 	}
 	if (node != null && typeof node === "object" && "__flare_key" in node) {
-		yield* emitNode(node.nodes);
+		yield* emitNode(node.nodes, signal);
 		return;
 	}
 	if (node.__html) {
@@ -96,7 +103,10 @@ async function* emitNode(node) {
 		return;
 	}
 	if (Array.isArray(node)) {
-		for (const child of node.flat(Infinity)) yield* emitNode(child);
+		for (const child of node.flat(Infinity)) {
+			if (signal?.aborted) break;
+			yield* emitNode(child, signal);
+		}
 		return;
 	}
 	yield String(node);

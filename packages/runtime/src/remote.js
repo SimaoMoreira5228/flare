@@ -1,3 +1,5 @@
+const queryRegistry = new Map();
+
 export function query(schema, fn) {
 	if (typeof schema === "function") {
 		fn = schema;
@@ -48,6 +50,11 @@ export function query(schema, fn) {
 		if (entry) entry.stale = true;
 	};
 
+	remote.__updateCache = (value, args = []) => {
+		const key = stableHash(args);
+		cache.set(key, { value, stale: false });
+	};
+
 	remote.name = fn.name || "anonymous";
 	return remote;
 }
@@ -92,8 +99,11 @@ export function queryLive(schema, fn) {
 
 				for (const line of lines) {
 					if (line.startsWith("data: ")) {
-						// SAFETY: [BREAKING] No validation of incoming SSE data. Malformed or malicious server responses can crash the client.
-						yield JSON.parse(line.slice(6));
+						try {
+							yield JSON.parse(line.slice(6));
+						} catch {
+							/* */
+						}
 					}
 				}
 			}
@@ -106,8 +116,9 @@ export function queryLive(schema, fn) {
 	return remote;
 }
 
-export function command(schema, fn) {
+export function command(schema, fn, opts = {}) {
 	if (typeof schema === "function") {
+		opts = fn || {};
 		fn = schema;
 		schema = null;
 	}
@@ -123,10 +134,25 @@ export function command(schema, fn) {
 				"X-Flare-CSRF":
 					(typeof window !== "undefined" && window.__flare_csrf) || "",
 			},
-			body: JSON.stringify({ args, type: "command" }),
+			body: JSON.stringify({
+				args,
+				type: "command",
+				invalidates: opts.invalidates || [],
+			}),
 		});
 		if (!res.ok) throw new Error(await res.text());
-		return res.json();
+		const data = await res.json();
+
+		if (data.__refreshes) {
+			for (const [id, entry] of Object.entries(data.__refreshes)) {
+				const q = queryRegistry.get(id);
+				if (q) {
+					q.__updateCache(entry.value, entry.args ?? []);
+				}
+			}
+		}
+
+		return data;
 	};
 
 	remote.name = fn.name || "anonymous";

@@ -27,11 +27,23 @@ export function hydrate(Component, opts = {}) {
 		);
 
 		createRoot((_cleanup) => {
+			let claimedIndex = 0;
+			const allChildren = Array.from(rootNode.childNodes);
+
 			setHydrationContext({
 				claim() {
-					// BUG: [BREAKING] Simplistic template claiming assumes the first element is the template root.
-					// This will fail for components that return multiple top-level elements or start with text.
-					return rootNode.firstElementChild;
+					if (claimedIndex >= allChildren.length) return null;
+					const node = allChildren[claimedIndex];
+					if (
+						node.nodeValue === "f:c" ||
+						node.nodeValue === "/f:c" ||
+						node.nodeValue?.startsWith("hmr-")
+					) {
+						claimedIndex++;
+						return this.claim();
+					}
+					claimedIndex++;
+					return node;
 				},
 				register(parent, accessor, _anchor) {
 					while (true) {

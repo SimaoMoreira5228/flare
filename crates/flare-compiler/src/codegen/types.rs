@@ -15,8 +15,8 @@ pub fn generate_types(component: &ComponentIR) -> Option<String> {
 		dts.push_str(&format!("\t{}: {};\n", sig.name, t));
 	}
 	for d in &component.derived {
-		// SAFETY: derived signals are read-only — emit as getter type
-		dts.push_str(&format!("\treadonly {}: {};\n", d.name, infer_type(Some(&d.body))));
+		let t = infer_type(Some(&d.body));
+		dts.push_str(&format!("\treadonly {}: () => {};\n", d.name, t));
 	}
 	dts.push_str("}\n\n");
 	dts.push_str("export default function(props: ComponentProps): any;\n");
@@ -31,40 +31,48 @@ fn infer_type(initial_value: Option<&str>) -> &'static str {
 	}
 }
 
-// SAFETY: simple literal inference — no type narrowing across branches
 fn infer_type_from_literal(lit: &str) -> &'static str {
 	if lit == "true" || lit == "false" {
 		return "boolean";
 	}
-
-	if lit.parse::<i64>().is_ok() {
+	if lit.parse::<i64>().is_ok() || lit.parse::<f64>().is_ok() {
 		return "number";
 	}
-	if lit.parse::<f64>().is_ok() {
-		return "number";
-	}
-
 	if (lit.starts_with('"') && lit.ends_with('"'))
 		|| (lit.starts_with('\'') && lit.ends_with('\''))
 		|| (lit.starts_with('`') && lit.ends_with('`'))
 	{
 		return "string";
 	}
-
 	if lit.starts_with('[') {
 		return "any[]";
 	}
-
 	if lit.starts_with('{') {
 		return "Record<string, any>";
 	}
-
 	if lit.starts_with("()") || lit.starts_with("(") {
 		return "any";
 	}
-
 	if lit.starts_with("try") {
 		return "void";
+	}
+	if let Some(q) = lit.find(" ? ")
+		&& let Some(c) = lit.rfind(" : ")
+	{
+		let if_true = lit[q + 3..c].trim();
+		let if_false = lit[c + 3..].trim();
+		let t_true = infer_type_from_literal(if_true);
+		let t_false = infer_type_from_literal(if_false);
+		if t_true == t_false {
+			return t_true;
+		}
+	}
+	if let Some(c) = lit.find(" ?? ") {
+		let rhs = lit[c + 4..].trim();
+		let t_rhs = infer_type_from_literal(rhs);
+		if t_rhs != "any" {
+			return t_rhs;
+		}
 	}
 	"any"
 }

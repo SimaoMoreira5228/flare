@@ -1,13 +1,16 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync, unlinkSync, mkdtempSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateManifest } from "./manifest.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const LARGE_FILE_THRESHOLD = 51200;
 
-function findCompiler() {
-	// TODO: [BREAKING] Hardcoded paths to compiler are brittle. Should support a configurable path via vite config and fallback to a global binary or an environment variable.
+function findCompiler(optPath) {
+	if (optPath) return optPath;
+	const env = process.env.FLARE_COMPILER_PATH;
+	if (env) return env;
 	const root = resolve(__dirname, "../../..");
 	const candidates = [
 		`${root}/target/release/flare-dev`,
@@ -22,14 +25,24 @@ function findCompiler() {
 const FLARE_EXTENSIONS = [".jsx", ".tsx", ".fl", ".md", ".remote.ts"];
 
 export default function flarePlugin(opts = {}) {
-	const compilerPath = opts.compilerPath || findCompiler();
+	const compilerPath = findCompiler(opts.compilerPath);
 	const pending = new Map();
 	const STYLES = new Map();
 	let reqId = 0;
 	let config = null;
+	let tempDir = null;
+
+	if (opts.tempDir) {
+		tempDir = opts.tempDir;
+	} else {
+		try {
+			tempDir = mkdtempSync("flare-ipc-");
+		} catch {
+			tempDir = null;
+		}
+	}
 
 	function spawnCompiler() {
-		// WARN: [BREAKING] Spawning a persistent compiler process per dev server is okay for local dev, but doesn't scale to production builds or multi-project monorepos. We should move towards a proper worker-based or WASM-compiled architecture for the compiler.
 		if (compilerProcess) return compilerProcess;
 		if (!compilerPath) return null;
 
@@ -37,12 +50,13 @@ export default function flarePlugin(opts = {}) {
 			stdio: ["pipe", "pipe", "inherit"],
 		});
 
-		proc.on("exit", (code) => {
+		proc.on("exit", (_code) => {
 			compilerProcess = null;
-			for (const [_id, { reject }] of pending) {
-				reject(new Error(`Compiler exited (code ${code})`));
-			}
-			pending.clear();
+			setTimeout(() => {
+				if (config?.command === "serve" && spawnCompiler()) {
+					console.warn("[flare] Compiler restarted after exit");
+				}
+			}, 500);
 		});
 
 		let buffer = Buffer.alloc(0);
@@ -55,22 +69,75 @@ export default function flarePlugin(opts = {}) {
 					buffer = buffer.slice(4 + len);
 					try {
 						const msg = JSON.parse(payload);
-						const { resolve } = pending.get(msg.id) || {};
-						if (resolve) {
+						const entry = pending.get(msg.id);
+						if (entry) {
 							pending.delete(msg.id);
-							resolve(msg);
+							entry.resolve(msg);
 						}
 					} catch (_e) {
-						// logs or errors
+						/* skip non-JSON output */
 					}
-				} else {
-					break;
-				}
+				} else break;
 			}
+		});
+
+		proc.on("error", () => {
+			compilerProcess = null;
 		});
 
 		compilerProcess = proc;
 		return proc;
+	}
+
+	function sendRequest(idVal, path, code, target) {
+		return new Promise((resolve, reject) => {
+			const timeout = setTimeout(() => {
+				pending.delete(idVal);
+				reject(new Error(`Compiler timeout for ${path}`));
+			}, 30000);
+
+			pending.set(idVal, {
+				resolve: (msg) => {
+					clearTimeout(timeout);
+					resolve(msg);
+				},
+				reject: (err) => {
+					clearTimeout(timeout);
+					reject(err);
+				},
+			});
+
+			const payload =
+				code.length > LARGE_FILE_THRESHOLD && tempDir
+					? {
+							id: idVal,
+							path,
+							code: null,
+							target,
+							codeFile: writeTempFile(code),
+						}
+					: { id: idVal, path, code, target };
+
+			const msg = JSON.stringify(payload);
+			const buf = Buffer.from(msg);
+			const lenBuf = Buffer.alloc(4);
+			lenBuf.writeUInt32BE(buf.length);
+			compilerProcess.stdin.write(lenBuf);
+			compilerProcess.stdin.write(buf);
+		});
+	}
+
+	function writeTempFile(content) {
+		try {
+			const p = join(
+				tempDir,
+				`req-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`,
+			);
+			writeFileSync(p, content);
+			return p;
+		} catch {
+			return null;
+		}
 	}
 
 	return {
@@ -85,15 +152,23 @@ export default function flarePlugin(opts = {}) {
 			spawnCompiler();
 		},
 
+		async buildEnd() {
+			if (tempDir?.includes("flare-ipc-")) {
+				try {
+					const { readdirSync, rmdirSync } = await import("node:fs");
+					for (const f of readdirSync(tempDir)) unlinkSync(join(tempDir, f));
+					rmdirSync(tempDir);
+				} catch {}
+			}
+		},
+
 		resolveId(id) {
 			if (id.startsWith("\0virtual:flare-style:")) return id;
 			if (id === "virtual:flare-manifest") return "\0virtual:flare-manifest";
 		},
 
 		load(id) {
-			if (id.startsWith("\0virtual:flare-style:")) {
-				return STYLES.get(id) || "";
-			}
+			if (id.startsWith("\0virtual:flare-style:")) return STYLES.get(id) || "";
 			if (id === "\0virtual:flare-manifest") {
 				const routesDir = join(config.root, "src/routes");
 				const manifest = generateManifest(routesDir);
@@ -119,7 +194,6 @@ export default function flarePlugin(opts = {}) {
 
 			const proc = spawnCompiler();
 			if (!proc) {
-				// FIXME: [BREAKING] Every transformation sends a full string over stdin/stdout. This is slow for large codebases. Should use shared buffers or at least a binary protocol instead of JSON-over-JSON-string.
 				console.warn(`[flare] Compiler not found at ${compilerPath}`);
 				return {
 					code: `// Flare: compiler not found\nexport default function Component() { return [] }`,
@@ -128,15 +202,12 @@ export default function flarePlugin(opts = {}) {
 			}
 
 			const idVal = ++reqId;
-			const result = await new Promise((resolve, reject) => {
-				pending.set(idVal, { resolve, reject });
-				const msg = JSON.stringify({ id: idVal, path: id, code, target });
-				const buf = Buffer.from(msg);
-				const lenBuf = Buffer.alloc(4);
-				lenBuf.writeUInt32BE(buf.length);
-				proc.stdin.write(lenBuf);
-				proc.stdin.write(buf);
-			});
+			const result = await sendRequest(idVal, id, code, target);
+
+			if (result.error) {
+				console.error(`[flare] Compile error for ${id}:`, result.error);
+				return { code: `export default function() { return [] }`, map: null };
+			}
 
 			let js = result.js_code;
 
@@ -149,16 +220,13 @@ export default function flarePlugin(opts = {}) {
 			if (
 				!ssr &&
 				config?.command === "serve" &&
-				(id.endsWith(".fl") || id.endsWith(".jsx") || id.endsWith(".tsx"))
+				FLARE_EXTENSIONS.includes(ext)
 			) {
 				js = `
 import { hot as __hot } from "@flare/runtime";
 ${js.replace("export default function", "const __Component = function")}
 export default __hot(__Component, ${JSON.stringify(id)});
-
-if (import.meta.hot) {
-	import.meta.hot.accept();
-}
+if (import.meta.hot) { import.meta.hot.accept(); }
 `;
 			}
 

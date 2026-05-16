@@ -8,7 +8,6 @@ export {
 	form,
 	prerender,
 	dispatchRemote,
-	handleRemoteRequest,
 	handleRemote,
 } from "./remote.js";
 export { h, signal, derived, effect, renderComponent } from "@flare/runtime";

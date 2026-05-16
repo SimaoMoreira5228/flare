@@ -3,16 +3,25 @@
 // to .safeParse() and .parse().
 
 const handlers = new Map();
+const refreshes = new Set();
 
 export function query(schema, fn) {
 	if (typeof schema === "function") {
 		fn = schema;
 		schema = null;
 	}
-	return register(fn.name || `q_${handlers.size}`, fn, {
-		type: "query",
-		schema,
-	});
+	const id = fn.stableId || fn.name || `q_${handlers.size}`;
+	const self = register(id, fn, { type: "query", schema });
+	const q = Object.assign(() => {}, self);
+	q.refresh = async (...args) => {
+		const key = `${id}:${JSON.stringify(args)}`;
+		refreshes.add(key);
+		const result = await fn(...args);
+		refreshes.delete(key);
+		return { args, value: result };
+	};
+	q.stableId = id;
+	return q;
 }
 
 query.live = (schema, fn) => {
@@ -117,6 +126,21 @@ export async function dispatchRemote(name, args) {
 			return { status: 200, isStream: true, generator };
 		}
 		const result = await entry.fn(...(args || []));
+		const refreshResults = {};
+		for (const key of refreshes) {
+			const qid = key.split(":")[0];
+			const handler = handlers.get(qid);
+			if (handler && handler.opts.type === "query") {
+				const parsed = JSON.parse(key.slice(qid.length + 1));
+				refreshResults[qid] = {
+					value: await handler.fn(...(parsed || [])),
+					args: parsed,
+				};
+			}
+		}
+		if (Object.keys(refreshResults).length > 0) {
+			result.__refreshes = refreshResults;
+		}
 		return { status: 200, body: result };
 	} catch (err) {
 		return { status: 500, body: { error: err.message } };
@@ -195,63 +219,4 @@ export async function handleRemote(request) {
 			headers: { "Content-Type": "application/json" },
 		});
 	}
-}
-
-export async function handleRemoteRequest(req, pathname) {
-	// LEGACY: Keep for Node adapter support until it's fully migrated to handleRemote
-	if (!pathname.startsWith("/_flare/remote/")) return null;
-	const name = pathname.slice(15);
-	if (!name || name.includes("/")) return null;
-
-	const origin = req.headers.origin;
-	const host = req.headers.host;
-	if (origin && host && !origin.includes(host)) {
-		return {
-			status: 403,
-			body: { error: "Security Violation: Invalid Origin" },
-		};
-	}
-
-	const csrfToken = req.headers["x-flare-csrf"];
-	if (!csrfToken) {
-		return {
-			status: 403,
-			body: { error: "Security Violation: Missing CSRF Token" },
-		};
-	}
-
-	const body = await parseBody(req);
-	const result = await dispatchRemote(name, body.args || []);
-	return result;
-}
-
-function parseBody(req, limit = 1048576) {
-	return new Promise((resolve, reject) => {
-		let data = "";
-		let size = 0;
-		req.on("data", (chunk) => {
-			size += chunk.length;
-			if (size > limit) {
-				reject(new Error("Payload too large"));
-				return;
-			}
-			data += chunk;
-		});
-		req.on("end", () => {
-			try {
-				const ct = req.headers["content-type"] || "";
-				if (ct.includes("application/json")) {
-					resolve(JSON.parse(data));
-				} else if (ct.includes("application/x-www-form-urlencoded")) {
-					const params = new URLSearchParams(data);
-					const args = [Object.fromEntries(params)];
-					resolve({ args, type: "form" });
-				} else {
-					resolve({ args: [data], type: "unknown" });
-				}
-			} catch {
-				resolve({ args: [], type: "unknown" });
-			}
-		});
-	});
 }

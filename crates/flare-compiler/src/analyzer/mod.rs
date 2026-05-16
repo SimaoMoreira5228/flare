@@ -6,9 +6,9 @@ use crate::ir::*;
 
 pub struct AnalysisResult {
 	pub component: ComponentIR,
-
 	pub signal_readers: HashMap<NodeId, Vec<NodeId>>,
 	pub static_nodes: HashSet<NodeId>,
+	pub props: HashSet<String>,
 }
 
 pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
@@ -16,6 +16,7 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 
 	let mut signal_readers: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
 	let mut static_nodes: HashSet<NodeId> = HashSet::new();
+	let mut props: HashSet<String> = HashSet::new();
 
 	let mut walk = |node: &IRNode| {
 		let nid = node.id();
@@ -30,6 +31,32 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 					_ => false,
 				}) {
 			static_nodes.insert(nid);
+		}
+
+		match node {
+			IRNode::ReactiveText(n) => {
+				props.extend(extract_props_from_expr(&n.expression));
+			}
+			IRNode::Element(n) => {
+				for attr in &n.attrs {
+					match &attr.value {
+						AttrValue::Dynamic { expression, .. } => {
+							props.extend(extract_props_from_expr(expression));
+						}
+						AttrValue::Event { handler, .. } => {
+							props.extend(extract_props_from_expr(handler));
+						}
+						_ => {}
+					}
+				}
+			}
+			IRNode::BlockIf(n) => {
+				props.extend(extract_props_from_expr(&n.condition));
+			}
+			IRNode::BlockEach(n) => {
+				props.extend(extract_props_from_expr(&n.iterable));
+			}
+			_ => {}
 		}
 	};
 
@@ -53,7 +80,68 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 		component,
 		signal_readers,
 		static_nodes,
+		props,
 	})
+}
+
+fn extract_props_from_expr(expr: &str) -> Vec<String> {
+	let mut found = Vec::new();
+	let bytes = expr.as_bytes();
+	let len = bytes.len();
+	let mut cursor = 0;
+
+	while cursor < len {
+		if bytes[cursor] == b'"' || bytes[cursor] == b'\'' {
+			let q = bytes[cursor];
+			cursor += 1;
+			while cursor < len && bytes[cursor] != q {
+				if bytes[cursor] == b'\\' {
+					cursor += 1;
+				}
+				cursor += 1;
+			}
+			cursor += 1;
+			continue;
+		}
+
+		if cursor + 5 < len && &bytes[cursor..cursor + 5] == b"props" && bytes[cursor + 5] == b'.' {
+			cursor += 6;
+			let start = cursor;
+			while cursor < len {
+				let c = bytes[cursor];
+				if !(c.is_ascii_alphanumeric() || c == b'_' || c == b'$') {
+					break;
+				}
+				cursor += 1;
+			}
+			if cursor > start {
+				found.push(expr[start..cursor].to_string());
+			}
+			continue;
+		}
+
+		if cursor + 7 < len
+			&& &bytes[cursor..cursor + 5] == b"props"
+			&& (bytes[cursor + 5] == b'[')
+			&& (bytes[cursor + 6] == b'"' || bytes[cursor + 6] == b'\'')
+		{
+			let q = bytes[cursor + 6];
+			let name_start = cursor + 7;
+			let mut name_end = name_start;
+			while name_end < len && bytes[name_end] != q {
+				name_end += 1;
+			}
+			if name_end > name_start && name_end + 1 < len && bytes[name_end + 1] == b']' {
+				found.push(expr[name_start..name_end].to_string());
+			}
+			cursor = name_end + 2;
+			continue;
+		}
+
+		cursor += 1;
+	}
+
+	found
 }
 
 fn resolve_node_dependencies(node: &IRNode, signal_names: &HashMap<String, NodeId>) -> Vec<NodeId> {

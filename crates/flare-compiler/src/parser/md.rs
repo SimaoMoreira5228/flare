@@ -166,14 +166,19 @@ pub fn parse_md(source: &str) -> Result<ComponentIR> {
 						is_static: false,
 						span: Span::default(),
 					}),
-					Tag::TableCell => IRNode::Element(ElementNode {
-						id: lowerer.next_id(),
-						tag: "td".to_string(), // TODO: handle th for thead
-						attrs: Vec::new(),
-						children: Vec::new(),
-						is_static: false,
-						span: Span::default(),
-					}),
+					Tag::TableCell => {
+						let is_thead = stack
+							.last()
+							.is_some_and(|p| matches!(p, IRNode::Element(e) if e.tag == "thead"));
+						IRNode::Element(ElementNode {
+							id: lowerer.next_id(),
+							tag: if is_thead { "th".to_string() } else { "td".to_string() },
+							attrs: Vec::new(),
+							children: Vec::new(),
+							is_static: false,
+							span: Span::default(),
+						})
+					}
 					_ => continue,
 				};
 				stack.push(node);

@@ -30,7 +30,7 @@ function parseFile(routesDir, fullPath) {
 
 	if (filename.startsWith("+page.")) {
 		const ext = filename.split(".").pop();
-		if (["fl", "jsx", "tsx", "js"].includes(ext)) {
+		if (["fl", "jsx", "tsx", "js", "md"].includes(ext)) {
 			return {
 				path: path === "//" ? "/" : path,
 				kind: "page",
@@ -41,7 +41,7 @@ function parseFile(routesDir, fullPath) {
 
 	if (filename.startsWith("+layout.")) {
 		const ext = filename.split(".").pop();
-		if (["fl", "jsx", "tsx", "js"].includes(ext)) {
+		if (["fl", "jsx", "tsx", "js", "md"].includes(ext)) {
 			return {
 				path: path === "//" ? "/" : path,
 				kind: "layout",

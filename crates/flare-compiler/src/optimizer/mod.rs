@@ -12,6 +12,7 @@ pub struct OptimizedIR {
 	pub inlined_derived: u32,
 	pub collapsed_text: u32,
 	pub dead_effects_removed: u32,
+	pub props: HashSet<String>,
 }
 
 impl OptimizedIR {
@@ -23,6 +24,7 @@ impl OptimizedIR {
 			inlined_derived: 0,
 			collapsed_text: 0,
 			dead_effects_removed: 0,
+			props: analysis.props,
 		}
 	}
 }
@@ -44,6 +46,7 @@ pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 		inlined_derived,
 		collapsed_text,
 		dead_effects_removed,
+		props: analysis.props,
 	})
 }
 

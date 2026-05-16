@@ -16,7 +16,6 @@ export function setupLinks(router, onNavigate) {
 		const url = new URL(link.href, location.href);
 		if (url.origin !== location.origin) return;
 
-		// HACK: [BREAKING] Support a data-flare-reload attribute to bypass hijacking
 		if (link.hasAttribute("data-flare-reload")) return;
 
 		e.preventDefault();
@@ -70,7 +69,6 @@ export function setupLinks(router, onNavigate) {
 
 	scan();
 
-	// HACK: [BREAKING] We should probably use a MutationObserver to watch for new links added to the DOM.
 	const mutator = new MutationObserver((mutations) => {
 		for (const m of mutations) {
 			if (m.type === "childList") {

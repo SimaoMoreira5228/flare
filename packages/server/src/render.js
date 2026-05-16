@@ -9,6 +9,13 @@ function escapeHtml(str) {
 		.replace(/'/g, "&#39;");
 }
 
+function autoNonce() {
+	if (typeof crypto !== "undefined" && crypto.randomUUID) {
+		return crypto.randomUUID();
+	}
+	return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
 function getDeferredInline(nonce) {
 	const n = nonce ? ` nonce="${nonce}"` : "";
 	return `<script${n}>
@@ -30,19 +37,39 @@ document.addEventListener("DOMContentLoaded", function() {
 }
 
 export function renderPage(Component, props = {}, opts = {}) {
-	// SAFETY: [BREAKING] The nonce should be cryptographically secure and rotated per request. Current impl relies on user-provided opts, but we should enforce auto-generation in production adapters.
-	const nonceAttr = opts.nonce ? ` nonce="${opts.nonce}"` : "";
+	const nonce = opts.nonce ?? autoNonce();
+	const nonceAttr = ` nonce="${nonce}"`;
+	const ssrTimeout = opts.ssrTimeout ?? 10000;
 	return new ReadableStream({
 		async start(controller) {
+			const ac = new AbortController();
+			const timer = setTimeout(
+				() => ac.abort(new Error("SSR timeout")),
+				ssrTimeout,
+			);
 			try {
 				const vnodes = Component(props);
-				// FIXME: [BREAKING] No timeout handling for SSR streams. A hanging signal or async generator can hang the entire HTTP response indefinitely. Need a global SSR timeout (e.g. 5-10s).
-				for await (const chunk of renderComponent(() => vnodes, {})) {
+				for await (const chunk of renderComponent(
+					() => vnodes,
+					{},
+					ac.signal,
+				)) {
+					if (ac.signal.aborted) break;
 					controller.enqueue(new TextEncoder().encode(chunk));
 				}
 			} catch (err) {
-				const errHtml = `<div data-flare-error>${escapeHtml(err.message)}</div>`;
-				controller.enqueue(new TextEncoder().encode(errHtml));
+				if (err?.name === "AbortError") {
+					controller.enqueue(
+						new TextEncoder().encode(
+							`<div data-flare-error>SSR timeout after ${ssrTimeout}ms</div>`,
+						),
+					);
+				} else {
+					const errHtml = `<div data-flare-error>${escapeHtml(err.message)}</div>`;
+					controller.enqueue(new TextEncoder().encode(errHtml));
+				}
+			} finally {
+				clearTimeout(timer);
 			}
 
 			for (const [key, value] of Object.entries(props)) {
@@ -58,6 +85,7 @@ export function renderPage(Component, props = {}, opts = {}) {
 					);
 					try {
 						for await (const chunk of value) {
+							if (ac.signal.aborted) break;
 							const json = JSON.stringify({ key, data: chunk });
 							controller.enqueue(new TextEncoder().encode(`${json}\n`));
 						}
@@ -81,6 +109,7 @@ export function htmlDocument(bodyStream, opts = {}) {
 	const { viewTransition = true, title = "Flare App", nonce = "" } = opts;
 	const encoder = new TextEncoder();
 	const n = nonce ? ` nonce="${nonce}"` : "";
+	const csrf = opts.csrf || autoNonce();
 
 	const transitionInline = viewTransition
 		? `<script${n}>
@@ -104,10 +133,10 @@ if (document.startViewTransition) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(title)}</title>
 <meta name="view-transition" content="same-origin">
-<meta name="flare-csrf" content="${opts.csrf || ""}">
+<meta name="flare-csrf" content="${csrf}">
 ${transitionInline}
 ${getDeferredInline(nonce)}
-<script${n}>window.__flare_csrf = "${opts.csrf || ""}";</script>
+<script${n}>window.__flare_csrf = "${csrf}";</script>
 </head>
 <body>
 <div id="app">`;

@@ -1,0 +1,23 @@
+
+<script>
+	let count = $signal(0);
+</script>
+
+<style scoped>
+	.container {
+		font-family: system-ui, sans-serif;
+		padding: 2rem;
+		text-align: center;
+	}
+	button {
+		font-size: 1.2rem;
+		padding: 0.5rem 1rem;
+		cursor: pointer;
+	}
+</style>
+
+<div class="container">
+	<h1>Welcome to Flare</h1>
+	<p>Count is {count()}</p>
+	<button on:click={() => count.set(count() + 1)}>Increment</button>
+</div>

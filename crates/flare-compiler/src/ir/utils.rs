@@ -1,19 +1,19 @@
-// SAFETY: JSX/fl identifiers are ASCII — `$`, `_`, alphanumeric
-pub fn is_ident_char(c: u8) -> bool {
-	c.is_ascii_alphanumeric() || c == b'_' || c == b'$'
+pub fn is_ident_char(c: char) -> bool {
+	c.is_alphanumeric() || c == '_' || c == '$'
 }
 
 pub fn is_signal_referenced(expr: &str, name: &str) -> bool {
 	if name.is_empty() || expr.is_empty() {
 		return false;
 	}
-	let expr_bytes = expr.as_bytes();
+	let name_len = name.len();
+	let expr_len = expr.len();
 	let mut search = 0;
 	while let Some(pos) = expr[search..].find(name) {
 		let abs = search + pos;
-		let after = abs + name.len();
-		let before_ok = abs == 0 || !is_ident_char(expr_bytes[abs - 1]);
-		let after_ok = after >= expr_bytes.len() || !is_ident_char(expr_bytes[after]);
+		let after = abs + name_len;
+		let before_ok = abs == 0 || expr[..abs].chars().next_back().is_none_or(|c| !is_ident_char(c));
+		let after_ok = after >= expr_len || expr[after..].chars().next().is_none_or(|c| !is_ident_char(c));
 		if before_ok && after_ok {
 			return true;
 		}

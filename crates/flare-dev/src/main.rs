@@ -9,24 +9,135 @@ async fn main() -> miette::Result<()> {
 	let mode = args.get(1).map(|s| s.as_str());
 
 	match mode {
+		Some("create") => {
+			let name = args
+				.get(2)
+				.ok_or_else(|| miette::miette!("Usage: flare create <project-name> [--template <template>]"))?;
+			let mut template = "skeleton";
+			for i in 2..args.len() {
+				if args[i] == "--template" && i + 1 < args.len() {
+					template = &args[i + 1];
+				}
+			}
+			run_create(name, template).await
+		}
+		Some("build") => run_build().await,
 		Some("--watch-json") => run_watch_json().await,
-		_ => {
-			let path = args
-				.get(1)
-				.ok_or_else(|| miette::miette!("Usage: flare-dev <file> [--watch-json]"))?;
+		Some(path) if !path.starts_with('-') => {
 			let source = std::fs::read_to_string(path).map_err(|e| miette::miette!("Failed to read {path}: {e}"))?;
 			let output = compile_source(path, &source, BuildTarget::Client)?;
 			println!("{}", serde_json::to_string(&output).unwrap());
 			Ok(())
 		}
+		_ => {
+			println!("Flare Framework CLI");
+			println!("Usage:");
+			println!("  flare create <name>    Create a new project");
+			println!("  flare build            Build the project for production");
+			println!("  flare <file>           Compile a single file");
+			println!("  flare --watch-json     Start compiler in JSON IPC mode");
+			Ok(())
+		}
 	}
+}
+
+async fn run_build() -> miette::Result<()> {
+	println!("🔨 Building Flare project...");
+
+	let status = std::process::Command::new("pnpm")
+		.arg("build")
+		.status()
+		.map_err(|e| miette::miette!("Failed to run pnpm build: {e}"))?;
+
+	if !status.success() {
+		return Err(miette::miette!("pnpm build failed"));
+	}
+
+	println!("✅ Build complete!");
+	Ok(())
+}
+
+async fn run_create(name: &str, template: &str) -> miette::Result<()> {
+	println!("🚀 Creating new Flare project: {} (template: {})...", name, template);
+	let root = std::path::Path::new(name);
+	if root.exists() {
+		return Err(miette::miette!("Directory already exists: {name}"));
+	}
+
+	match template {
+		"skeleton" => {
+			std::fs::create_dir_all(root.join("src/routes")).map_err(|e| miette::miette!("{e}"))?;
+			std::fs::create_dir_all(root.join("public")).map_err(|e| miette::miette!("{e}"))?;
+
+			std::fs::write(
+				root.join("package.json"),
+				include_str!("../templates/skeleton/package.json").replace("{{name}}", name),
+			)
+			.unwrap();
+
+			std::fs::write(
+				root.join("vite.config.js"),
+				include_str!("../templates/skeleton/vite.config.js"),
+			)
+			.unwrap();
+
+			std::fs::write(
+				root.join("src/routes/+page.fl"),
+				include_str!("../templates/skeleton/src/routes/+page.fl"),
+			)
+			.unwrap();
+		}
+		"blog" => {
+			std::fs::create_dir_all(root.join("src/routes/blog/hello-world")).map_err(|e| miette::miette!("{e}"))?;
+			std::fs::create_dir_all(root.join("public")).map_err(|e| miette::miette!("{e}"))?;
+
+			std::fs::write(
+				root.join("package.json"),
+				include_str!("../templates/skeleton/package.json").replace("{{name}}", name),
+			)
+			.unwrap();
+
+			std::fs::write(
+				root.join("vite.config.js"),
+				include_str!("../templates/skeleton/vite.config.js"),
+			)
+			.unwrap();
+
+			std::fs::write(
+				root.join("src/routes/+layout.fl"),
+				include_str!("../templates/blog/src/routes/+layout.fl"),
+			)
+			.unwrap();
+
+			std::fs::write(
+				root.join("src/routes/blog/+page.md"),
+				include_str!("../templates/blog/src/routes/blog/+page.md"),
+			)
+			.unwrap();
+
+			std::fs::write(
+				root.join("src/routes/blog/hello-world/+page.md"),
+				include_str!("../templates/blog/src/routes/blog/hello-world/+page.md"),
+			)
+			.unwrap();
+		}
+		_ => return Err(miette::miette!("Unknown template: {template}")),
+	}
+
+	println!("Project created! Next steps:");
+	println!("  cd {}", name);
+	println!("  pnpm install");
+	println!("  pnpm dev");
+
+	Ok(())
 }
 
 #[derive(serde::Deserialize)]
 struct CompileRequest {
 	id: i64,
 	path: String,
-	code: String,
+	code: Option<String>,
+	code_file: Option<String>,
 	target: Option<String>,
 }
 
@@ -62,7 +173,25 @@ async fn run_watch_json() -> miette::Result<()> {
 					_ => BuildTarget::Client,
 				};
 
-				match compile_source(&msg.path, &msg.code, target) {
+				let source = match (&msg.code, &msg.code_file) {
+					(Some(code), _) => code.clone(),
+					(_, Some(file)) => match std::fs::read_to_string(file) {
+						Ok(s) => s,
+						Err(e) => {
+							let resp =
+								serde_json::json!({ "id": msg.id, "error": format!("Cannot read code file {file}: {e}") });
+							send_response(resp);
+							return;
+						}
+					},
+					(None, None) => {
+						let resp = serde_json::json!({ "id": msg.id, "error": "No code or code_file provided".to_string() });
+						send_response(resp);
+						return;
+					}
+				};
+
+				match compile_source(&msg.path, &source, target) {
 					Ok(json) => {
 						let resp = serde_json::json!({
 							"id": msg.id,

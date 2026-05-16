@@ -7,5 +7,4 @@ export {
 	onDeferredData,
 } from "./deferred.js";
 
-// WARN: renderComponent is server-only — re-exported for SSR bundles only
-export { renderComponent } from "./dom.js";
+export { renderComponent } from "./ssr.js";

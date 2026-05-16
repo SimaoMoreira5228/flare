@@ -1,0 +1,38 @@
+
+<style scoped>
+	:global(body) {
+		margin: 0;
+		font-family: 'Inter', system-ui, sans-serif;
+		background: #fafafa;
+		color: #111;
+	}
+	nav {
+		padding: 1rem 2rem;
+		background: white;
+		border-bottom: 1px solid #eee;
+		display: flex;
+		gap: 2rem;
+	}
+	nav a {
+		text-decoration: none;
+		color: #666;
+		font-weight: 500;
+	}
+	nav a:hover {
+		color: #000;
+	}
+	main {
+		max-width: 800px;
+		margin: 2rem auto;
+		padding: 0 1rem;
+	}
+</style>
+
+<nav>
+	<a href="/">Home</a>
+	<a href="/blog">Blog</a>
+</nav>
+
+<main>
+	{props.children}
+</main>

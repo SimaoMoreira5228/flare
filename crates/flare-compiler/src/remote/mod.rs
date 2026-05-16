@@ -1,5 +1,3 @@
-// FIXME: proper AST parsing — current impl uses text-based scan
-
 use miette::Result;
 use serde::Serialize;
 
@@ -27,39 +25,230 @@ pub struct RemoteCodegen {
 	pub type_declarations: String,
 }
 
+struct Cursor {
+	chars: Vec<char>,
+	pos: usize,
+}
+
+impl Cursor {
+	fn new(source: &str) -> Self {
+		Cursor {
+			chars: source.chars().collect(),
+			pos: 0,
+		}
+	}
+
+	fn done(&self) -> bool {
+		self.pos >= self.chars.len()
+	}
+
+	fn peek(&self) -> Option<char> {
+		self.chars.get(self.pos).copied()
+	}
+
+	fn advance(&mut self) -> Option<char> {
+		let c = self.chars.get(self.pos).copied();
+		self.pos += 1;
+		c
+	}
+
+	fn skip_ws(&mut self) {
+		while self.pos < self.chars.len() {
+			match self.chars[self.pos] {
+				' ' | '\t' | '\n' | '\r' => self.pos += 1,
+				'/' if self.pos + 1 < self.chars.len() && self.chars[self.pos + 1] == '/' => {
+					self.pos += 2;
+					while self.pos < self.chars.len() && self.chars[self.pos] != '\n' {
+						self.pos += 1;
+					}
+				}
+				'/' if self.pos + 1 < self.chars.len() && self.chars[self.pos + 1] == '*' => {
+					self.pos += 2;
+					while self.pos + 1 < self.chars.len()
+						&& !(self.chars[self.pos] == '*' && self.chars[self.pos + 1] == '/')
+					{
+						self.pos += 1;
+					}
+					self.pos += 2;
+				}
+				_ => break,
+			}
+		}
+	}
+
+	fn read_ident(&mut self) -> String {
+		let mut s = String::new();
+		while self.pos < self.chars.len() {
+			let c = self.chars[self.pos];
+			if c.is_alphanumeric() || c == '_' || c == '$' {
+				s.push(c);
+				self.pos += 1;
+			} else {
+				break;
+			}
+		}
+		s
+	}
+
+	fn starts_with(&self, s: &str) -> bool {
+		let sc: Vec<char> = s.chars().collect();
+		if self.pos + sc.len() > self.chars.len() {
+			return false;
+		}
+		sc.iter().enumerate().all(|(i, c)| self.chars[self.pos + i] == *c)
+	}
+
+	fn skip_balanced(&mut self, open: char, close: char) -> Option<usize> {
+		let mut depth = 1i32;
+		while self.pos < self.chars.len() {
+			match self.chars[self.pos] {
+				'(' | '[' | '{' if self.chars[self.pos] == open => depth += 1,
+				')' | ']' | '}' if self.chars[self.pos] == close => {
+					depth -= 1;
+					if depth == 0 {
+						self.pos += 1;
+						return Some(self.pos);
+					}
+				}
+				'/' if self.pos + 1 < self.chars.len() && self.chars[self.pos + 1] == '/' => {
+					self.pos += 2;
+					while self.pos < self.chars.len() && self.chars[self.pos] != '\n' {
+						self.pos += 1;
+					}
+					continue;
+				}
+				'/' if self.pos + 1 < self.chars.len() && self.chars[self.pos + 1] == '*' => {
+					self.pos += 2;
+					while self.pos + 1 < self.chars.len()
+						&& !(self.chars[self.pos] == '*' && self.chars[self.pos + 1] == '/')
+					{
+						self.pos += 1;
+					}
+					self.pos += 2;
+					continue;
+				}
+				'"' | '\'' => {
+					let q = self.chars[self.pos];
+					self.pos += 1;
+					while self.pos < self.chars.len() && self.chars[self.pos] != q {
+						if self.chars[self.pos] == '\\' {
+							self.pos += 1;
+						}
+						self.pos += 1;
+					}
+					self.pos += 1;
+					continue;
+				}
+				'`' => {
+					self.pos += 1;
+					while self.pos < self.chars.len() && self.chars[self.pos] != '`' {
+						if self.chars[self.pos] == '\\' {
+							self.pos += 1;
+						}
+						self.pos += 1;
+					}
+					self.pos += 1;
+					continue;
+				}
+				_ => {}
+			}
+			if self.chars[self.pos] == close && depth == 0 {
+				break;
+			}
+			self.pos += 1;
+		}
+		if self.pos < self.chars.len() && self.chars[self.pos] == close {
+			self.pos += 1;
+			return Some(self.pos);
+		}
+		None
+	}
+
+	fn skip_parens(&mut self) {
+		self.skip_balanced('(', ')');
+	}
+}
+
 pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 	let mut functions = Vec::new();
 	let path_hash = hash_string(path);
-	let chars: Vec<char> = source.chars().collect();
-	let len = chars.len();
-	let mut pos = 0;
+	let mut cur = Cursor::new(source);
 
-	while pos < len {
-		if !starts_with(&chars, pos, "export const ") && !starts_with(&chars, pos, "export let ") {
-			pos += 1;
+	while !cur.done() {
+		cur.skip_ws();
+		if cur.done() {
+			break;
+		}
+
+		if !cur.starts_with("export const ") && !cur.starts_with("export let ") && !cur.starts_with("export function ") {
+			cur.pos += 1;
 			continue;
 		}
 
-		if starts_with(&chars, pos, "export const ") {
-			pos += 13;
-		} else {
-			pos += 11;
+		if cur.starts_with("export function ") {
+			cur.pos += 15;
+			let name = cur.read_ident();
+			if name.is_empty() {
+				continue;
+			}
+			cur.skip_ws();
+			if cur.peek() == Some('(') {
+				cur.skip_parens();
+			}
+			cur.skip_ws();
+			if cur.peek() == Some('{') {
+				cur.skip_balanced('{', '}');
+			}
+			continue;
 		}
 
-		let name = read_ident(&chars, &mut pos);
+		if cur.starts_with("export const ") {
+			cur.pos += 13;
+		} else if cur.starts_with("export let ") {
+			cur.pos += 11;
+		} else {
+			cur.pos += 1;
+			continue;
+		}
+
+		let name = cur.read_ident();
 		if name.is_empty() {
 			continue;
 		}
 
-		skip_ws(&chars, &mut pos);
-
-		if pos >= len || chars[pos] != '=' {
+		cur.skip_ws();
+		if cur.peek() != Some('=') {
 			continue;
 		}
-		pos += 1;
-		skip_ws(&chars, &mut pos);
+		cur.advance();
+		cur.skip_ws();
 
-		let callee = read_ident(&chars, &mut pos);
+		if cur.peek() == Some(':') {
+			cur.advance();
+			cur.skip_ws();
+			while let Some(c) = cur.peek() {
+				if c.is_alphanumeric()
+					|| c == '_' || c == '$'
+					|| c == '<' || c == '>'
+					|| c == ',' || c == '|'
+					|| c == '&' || c == '['
+					|| c == ']' || c == '.'
+					|| c == '{' || c == '}'
+				{
+					cur.advance();
+				} else {
+					break;
+				}
+			}
+
+			if cur.peek() == Some('<') {
+				cur.skip_balanced('<', '>');
+			}
+
+			cur.skip_ws();
+		}
+
+		let callee = cur.read_ident();
 		let mut fn_type = match callee.as_str() {
 			"query" => Some(RemoteFnType::Query),
 			"command" => Some(RemoteFnType::Command),
@@ -68,8 +257,8 @@ pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 			_ => None,
 		};
 
-		if fn_type == Some(RemoteFnType::Query) && starts_with(&chars, pos, ".live") {
-			pos += 5;
+		if fn_type == Some(RemoteFnType::Query) && cur.starts_with(".live") {
+			cur.pos += 5;
 			fn_type = Some(RemoteFnType::LiveQuery);
 		}
 
@@ -77,28 +266,18 @@ pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 			continue;
 		}
 
-		skip_ws(&chars, &mut pos);
-
-		if pos >= len || chars[pos] != '(' {
+		cur.skip_ws();
+		if cur.peek() != Some('(') {
 			continue;
 		}
-		pos += 1;
-		let mut depth = 1i32;
-		let args_start = pos;
-		while pos < len && depth > 0 {
-			match chars[pos] {
-				'(' => depth += 1,
-				')' => depth -= 1,
-				_ => {}
-			}
-			pos += 1;
-		}
-		let args_end = pos - 1;
+		cur.advance();
 
-		let args_str: String = chars[args_start..args_end].iter().collect();
+		let args_start = cur.pos;
+		cur.skip_parens();
+		let args_end = cur.pos.saturating_sub(1);
+
+		let args_str: String = cur.chars[args_start..args_end].iter().collect();
 		let schema = detect_schema(&args_str);
-
-		let _handler = extract_handler_body(source, &chars, name.as_str()).unwrap_or_default();
 
 		functions.push(RemoteFunction {
 			stable_id: format!("{}_{}", path_hash, name),
@@ -114,93 +293,34 @@ pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 fn detect_schema(args: &str) -> Option<String> {
 	let trimmed = args.trim();
 	if trimmed.starts_with('v') || trimmed.starts_with('z') {
+		let mut cur = Cursor::new(trimmed);
 		let mut depth = 0i32;
-		let mut end = 0;
-		for (i, c) in trimmed.char_indices() {
-			match c {
-				'(' => depth += 1,
-				')' => {
+		let mut end: Option<usize> = None;
+		while cur.pos < trimmed.len() {
+			match trimmed[cur.pos..].chars().next() {
+				Some('(') => depth += 1,
+				Some(')') => {
 					depth -= 1;
 					if depth < 0 {
-						end = i;
+						end = Some(cur.pos);
 						break;
 					}
 				}
-				',' if depth == 0 && i > 0 => {
-					end = i;
+				Some(',') if depth == 0 && cur.pos > 0 => {
+					end = Some(cur.pos);
 					break;
 				}
 				_ => {}
 			}
-			if depth == 0 && i > 0 && i == trimmed.len() - 1 {
-				end = i + 1;
+			cur.pos += 1;
+			if depth == 0 && cur.pos == trimmed.len() {
+				end = Some(trimmed.len());
 			}
 		}
-		if end > 0 {
-			Some(trimmed[..end].trim().to_string())
-		} else {
-			None
-		}
+		end.map(|e| trimmed[..e].trim().to_string())
 	} else {
 		None
 	}
-}
-
-fn extract_handler_body(source: &str, chars: &[char], name: &str) -> Option<String> {
-	let pattern: Vec<char> = format!("const {} = ", name).chars().collect();
-	let mut pos = 0;
-	while pos + pattern.len() < chars.len() {
-		if chars[pos..pos + pattern.len()] == pattern[..] {
-			pos += pattern.len();
-
-			while pos < chars.len() && chars[pos] != '(' {
-				pos += 1;
-			}
-			if pos >= chars.len() {
-				return None;
-			}
-
-			let mut depth = 1i32;
-			pos += 1;
-			while pos < chars.len() && depth > 0 {
-				match chars[pos] {
-					'(' => depth += 1,
-					')' => depth -= 1,
-					_ => {}
-				}
-				pos += 1;
-			}
-
-			let handler = &source[pos..].trim();
-			if handler.starts_with("async") || handler.starts_with("function") || handler.starts_with('(') {
-				let mut handler_depth = 0i32;
-				let mut end_pos = 0;
-				for (i, c) in handler.char_indices() {
-					match c {
-						'{' => handler_depth += 1,
-						'}' => {
-							handler_depth -= 1;
-							if handler_depth == 0 && i > 0 {
-								end_pos = i + 1;
-								break;
-							}
-						}
-						';' if handler_depth == 0 => {
-							end_pos = i;
-							break;
-						}
-						_ => {}
-					}
-				}
-				if end_pos > 0 {
-					return Some(handler[..end_pos].trim().to_string());
-				}
-			}
-			return Some(handler.to_string());
-		}
-		pos += 1;
-	}
-	None
 }
 
 pub fn generate_client_wrappers(functions: &[RemoteFunction]) -> String {
@@ -249,34 +369,6 @@ pub fn generate_type_declarations(functions: &[RemoteFunction]) -> String {
 	}
 	out.push_str("\nexport {};\n");
 	out
-}
-
-fn starts_with(chars: &[char], pos: usize, s: &str) -> bool {
-	let sc: Vec<char> = s.chars().collect();
-	if pos + sc.len() > chars.len() {
-		return false;
-	}
-	for (i, c) in sc.iter().enumerate() {
-		if chars[pos + i] != *c {
-			return false;
-		}
-	}
-	true
-}
-
-fn read_ident(chars: &[char], pos: &mut usize) -> String {
-	let mut s = String::new();
-	while *pos < chars.len() && (chars[*pos].is_alphanumeric() || chars[*pos] == '_' || chars[*pos] == '$') {
-		s.push(chars[*pos]);
-		*pos += 1;
-	}
-	s
-}
-
-fn skip_ws(chars: &[char], pos: &mut usize) {
-	while *pos < chars.len() && (chars[*pos] == ' ' || chars[*pos] == '\t' || chars[*pos] == '\n') {
-		*pos += 1;
-	}
 }
 
 fn hash_string(s: &str) -> String {

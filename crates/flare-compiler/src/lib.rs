@@ -47,12 +47,7 @@ impl Compiler {
 				let path = path.clone();
 				let component = parser::parse(source)?;
 				let analysis = analyzer::analyze(component)?;
-				let optimized = if self.optimize {
-					optimizer::optimize(analysis)?
-				} else {
-					optimizer::OptimizedIR::from_analysis(analysis)
-				};
-				codegen::codegen(optimized, self.target, &path)
+				codegen::codegen(analysis, self.target, &path)
 			}
 			SourceFile::Remote { path, content } => {
 				let functions = remote::parse_remote(&content, &path)?;
@@ -74,6 +69,7 @@ impl Compiler {
 					js_map: None,
 					dts_code,
 					css_code: None,
+					props: vec![],
 				})
 			}
 		}
