@@ -3,7 +3,6 @@
 // to .safeParse() and .parse().
 
 const handlers = new Map();
-const refreshes = new Set();
 
 export function query(schema, fn) {
 	if (typeof schema === "function") {
@@ -14,11 +13,12 @@ export function query(schema, fn) {
 	const self = register(id, fn, { type: "query", schema });
 	const q = Object.assign(() => {}, self);
 	q.refresh = async (...args) => {
-		const key = `${id}:${JSON.stringify(args)}`;
-		refreshes.add(key);
-		const result = await fn(...args);
-		refreshes.delete(key);
-		return { args, value: result };
+		const entry = handlers.get(id);
+		if (entry) {
+			if (!entry._pending) entry._pending = [];
+			entry._pending.push(args);
+		}
+		return { args, value: undefined };
 	};
 	q.stableId = id;
 	return q;
@@ -55,6 +55,10 @@ export function form(schema, fn) {
 		type: "form",
 		schema,
 	});
+}
+
+export function redirect(location) {
+	return { _flareRedirect: location };
 }
 
 export function prerender(schema, fn) {
@@ -126,18 +130,31 @@ export async function dispatchRemote(name, args) {
 			return { status: 200, isStream: true, generator };
 		}
 		const result = await entry.fn(...(args || []));
+
 		const refreshResults = {};
-		for (const key of refreshes) {
-			const qid = key.split(":")[0];
-			const handler = handlers.get(qid);
-			if (handler && handler.opts.type === "query") {
-				const parsed = JSON.parse(key.slice(qid.length + 1));
-				refreshResults[qid] = {
-					value: await handler.fn(...(parsed || [])),
-					args: parsed,
-				};
+		for (const [qid, handler] of handlers) {
+			if (!handler._pending) continue;
+			if (handler.opts.type === "query") {
+				const results = await Promise.all(
+					handler._pending.map(async (a) => ({
+						value: await handler.fn(...(a || [])),
+						args: a,
+					})),
+				);
+				refreshResults[qid] = results.length === 1 ? results[0] : results;
 			}
+			delete handler._pending;
 		}
+
+		if (
+			result &&
+			typeof result === "object" &&
+			!Array.isArray(result) &&
+			"_flareRedirect" in result
+		) {
+			return { status: 200, body: result };
+		}
+
 		if (Object.keys(refreshResults).length > 0) {
 			result.__refreshes = refreshResults;
 		}
@@ -177,8 +194,21 @@ export async function handleRemote(request) {
 	}
 
 	try {
-		const body = await request.json();
-		const result = await dispatchRemote(name, body.args || []);
+		const ct = request.headers.get("content-type") || "";
+		const isForm =
+			ct.includes("multipart/form-data") ||
+			ct.includes("application/x-www-form-urlencoded");
+		let args = [];
+		if (isForm) {
+			const fd = await request.formData();
+			const obj = {};
+			for (const [k, v] of fd) obj[k] = v;
+			args = [obj];
+		} else {
+			const body = await request.json();
+			args = body.args || [];
+		}
+		const result = await dispatchRemote(name, args);
 
 		if (result.isStream) {
 			const { readable, writable } = new TransformStream();

@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 export function generateManifest(routesDir) {
@@ -26,7 +26,10 @@ function parseFile(routesDir, fullPath) {
 	const rel = relative(routesDir, fullPath);
 	const parts = rel.split(sep);
 	const filename = parts.pop();
-	const path = `/${parts.join("/").replace(/\[([^\]]+)\]/g, ":$1")}`;
+	const path = `/${parts
+		.join("/")
+		.replace(/\[\.\.\.([^\]]+)\]/g, ":$1*")
+		.replace(/\[([^\]]+)\]/g, ":$1")}`;
 
 	if (filename.startsWith("+page.")) {
 		const ext = filename.split(".").pop();
@@ -52,5 +55,3 @@ function parseFile(routesDir, fullPath) {
 
 	return null;
 }
-
-import { existsSync } from "node:fs";

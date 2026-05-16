@@ -10,6 +10,7 @@ pub(super) fn parse_block(parser: &mut FlParser, parent_children: Option<&mut Ve
 	match kind.as_str() {
 		"if" => parse_if_block(parser, parent_children, start_pos),
 		"each" => parse_each_block(parser, parent_children, start_pos),
+		"await" => parse_await_block(parser, parent_children, start_pos),
 		_ => Err(miette::miette!("Unknown block type: {kind}")),
 	}
 }
@@ -111,6 +112,97 @@ fn parse_each_block(
 			key_name,
 			dependencies: Vec::new(),
 			body,
+			span: Span {
+				start: start_pos,
+				end: parser.pos,
+			},
+		}),
+	);
+	Ok(())
+}
+
+fn parse_await_block(
+	parser: &mut FlParser,
+	parent_children: Option<&mut Vec<IRNode>>,
+	start_pos: usize,
+) -> Result<(), miette::Report> {
+	parser.skip_ws();
+	let mut expression = String::new();
+	while parser.peek().is_some() && parser.peek() != Some('}') {
+		expression.push(parser.advance().unwrap());
+	}
+	parser.expect_char('}')?;
+
+	let mut pending = Vec::new();
+	let mut then_name = None;
+	let mut then_body = Vec::new();
+	let mut catch_name = None;
+	let mut catch_body = Vec::new();
+	let mut phase = 0u8; // 0=pending, 1=then, 2=catch
+
+	loop {
+		parser.skip_ws();
+		if parser.starts_with("{/await}") {
+			for _ in 0..8 {
+				parser.advance();
+			}
+			break;
+		}
+		if parser.starts_with("{:then") {
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.skip_ws();
+			let mut name = String::new();
+			while parser.peek().is_some() && parser.peek() != Some('}') {
+				name.push(parser.advance().unwrap());
+			}
+			parser.expect_char('}')?;
+			then_name = Some(name.trim().to_string());
+			phase = 1;
+			continue;
+		}
+		if parser.starts_with("{:catch") {
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.advance();
+			parser.skip_ws();
+			let mut name = String::new();
+			while parser.peek().is_some() && parser.peek() != Some('}') {
+				name.push(parser.advance().unwrap());
+			}
+			parser.expect_char('}')?;
+			catch_name = Some(name.trim().to_string());
+			phase = 2;
+			continue;
+		}
+		match phase {
+			0 => super::element::parse_children(parser, &mut pending)?,
+			1 => super::element::parse_children(parser, &mut then_body)?,
+			_ => super::element::parse_children(parser, &mut catch_body)?,
+		}
+	}
+
+	let id = parser.lowerer.next_id();
+	super::push_node(
+		parser,
+		parent_children,
+		IRNode::BlockAwait(BlockAwait {
+			id,
+			expression: expression.trim().to_string(),
+			dependencies: Vec::new(),
+			pending,
+			then_name,
+			then_body,
+			catch_name,
+			catch_body,
 			span: Span {
 				start: start_pos,
 				end: parser.pos,

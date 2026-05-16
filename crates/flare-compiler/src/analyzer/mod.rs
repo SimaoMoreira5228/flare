@@ -56,6 +56,9 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 			IRNode::BlockEach(n) => {
 				props.extend(extract_props_from_expr(&n.iterable));
 			}
+			IRNode::BlockAwait(n) => {
+				props.extend(extract_props_from_expr(&n.expression));
+			}
 			_ => {}
 		}
 	};
@@ -162,6 +165,7 @@ fn resolve_node_dependencies(node: &IRNode, signal_names: &HashMap<String, NodeI
 		}
 		IRNode::BlockIf(n) => extract_signal_ids_from_expr(&n.condition, signal_names),
 		IRNode::BlockEach(n) => extract_signal_ids_from_expr(&n.iterable, signal_names),
+		IRNode::BlockAwait(n) => extract_signal_ids_from_expr(&n.expression, signal_names),
 		_ => Vec::new(),
 	}
 }

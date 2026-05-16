@@ -68,6 +68,7 @@ pub enum IRNode {
 	Slot(SlotNode),
 	BlockIf(BlockIf),
 	BlockEach(BlockEach),
+	BlockAwait(BlockAwait),
 	Fragment(FragmentNode),
 }
 
@@ -133,6 +134,19 @@ pub struct BlockEach {
 	pub key_name: Option<String>,
 	pub dependencies: Vec<NodeId>,
 	pub body: Vec<IRNode>,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockAwait {
+	pub id: NodeId,
+	pub expression: String,
+	pub dependencies: Vec<NodeId>,
+	pub pending: Vec<IRNode>,
+	pub then_name: Option<String>,
+	pub then_body: Vec<IRNode>,
+	pub catch_name: Option<String>,
+	pub catch_body: Vec<IRNode>,
 	pub span: Span,
 }
 

@@ -59,6 +59,11 @@ export function $signal(initial) {
 
 	read.update = (fn) => read.set(fn(value));
 	read._subs = subs;
+	read._dispose = () => {
+		for (const sub of subs) sub._subs.delete(read);
+		subs.clear();
+	};
+	if (currentOwner) currentOwner._cleanups.push(read._dispose);
 	return read;
 }
 

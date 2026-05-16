@@ -31,6 +31,27 @@ export function $each(_parent, iterable, _keyFn, mapFn, _anchor) {
 	return items.flatMap((item, i) => mapFn(item, i));
 }
 
+export function $await(
+	_parent,
+	promiseFn,
+	pendingFn,
+	thenFn,
+	catchFn,
+	_anchor,
+) {
+	const fn =
+		typeof thenFn === "function"
+			? thenFn
+			: typeof pendingFn === "function"
+				? pendingFn
+				: null;
+	if (!fn) return [];
+	const nodes = fn();
+	return Array.isArray(nodes) ? nodes : [nodes];
+}
+
+export function $head() {}
+
 export function renderComponent(fn, props) {
 	const result = fn(props || {});
 	if (Array.isArray(result)) return result;

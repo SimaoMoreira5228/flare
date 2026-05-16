@@ -1,3 +1,5 @@
+#![deny(warnings)]
+
 use std::io::Write;
 
 use flare_compiler::codegen::BuildTarget;

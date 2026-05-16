@@ -1,4 +1,4 @@
-import { FlareServer } from "@flare/server/core";
+import { FlareServer } from "@flare/server";
 
 export default function adapter() {
 	return {

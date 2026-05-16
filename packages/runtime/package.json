@@ -1,6 +1,6 @@
 {
 	"name": "@flare/runtime",
-	"version": "0.19.0",
+	"version": "0.1.0",
 	"type": "module",
 	"main": "./src/index.js",
 	"exports": {
@@ -10,6 +10,7 @@
 		"./hydrate": "./src/hydrate.js",
 		"./deferred": "./src/deferred.js",
 		"./remote": "./src/remote.js",
+		"./head": "./src/head.js",
 		"./test": "./src/test.js"
 	},
 	"files": [

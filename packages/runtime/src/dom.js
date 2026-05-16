@@ -146,9 +146,62 @@ export function $if(parent, condition, consequent, alternate, anchor) {
 	});
 }
 
+export function $await(parent, promiseFn, pendingFn, thenFn, catchFn, anchor) {
+	let currentDispose = null;
+	let currentNodes = [];
+	let currentVersion = 0;
+
+	const swapTo = (nodes, dispose) => {
+		if (currentDispose) currentDispose();
+		for (const n of currentNodes) n.remove();
+		currentDispose = null;
+		currentNodes = [];
+		if (!nodes || nodes.length === 0) return;
+		root((cleanup) => {
+			currentDispose = cleanup;
+			if (dispose) currentDispose = dispose;
+			currentNodes = nodes;
+			for (let i = nodes.length - 1; i >= 0; i--)
+				parent.insertBefore(nodes[i], anchor);
+		});
+	};
+
+	$effect(() => {
+		const promise = promiseFn();
+		const version = ++currentVersion;
+
+		swapTo(pendingFn ? pendingFn() : []);
+
+		Promise.resolve(promise).then(
+			(val) => {
+				if (version !== currentVersion) return;
+				if (!thenFn) {
+					swapTo([]);
+					return;
+				}
+				root((cleanup) => {
+					const nodes = thenFn(val);
+					swapTo(Array.isArray(nodes) ? nodes : [nodes].flat(), cleanup);
+				});
+			},
+			(err) => {
+				if (version !== currentVersion) return;
+				if (!catchFn) {
+					swapTo([]);
+					return;
+				}
+				root((cleanup) => {
+					const nodes = catchFn(err);
+					swapTo(Array.isArray(nodes) ? nodes : [nodes].flat(), cleanup);
+				});
+			},
+		);
+	});
+}
+
 export function $each(parent, iterable, keyFn, mapFn, anchor) {
 	let currentKeys = [];
-	let currentNodes = []; // Array of node arrays
+	let currentNodes = [];
 	let currentDisposers = [];
 
 	$effect(() => {

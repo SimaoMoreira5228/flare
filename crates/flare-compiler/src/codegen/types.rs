@@ -1,79 +1,168 @@
-use crate::ir::*;
+use crate::ir::ComponentIR;
 
-pub fn generate_types(component: &ComponentIR) -> Option<String> {
-	let has_state = !component.signals.is_empty() || !component.derived.is_empty();
-	if !has_state {
+pub fn generate_types(component: &ComponentIR, template_props: &[String]) -> Option<String> {
+	if template_props.is_empty() && component.derived.is_empty() {
 		return None;
 	}
 
 	let mut dts = String::new();
 	dts.push_str(&format!("// Flare types: {}\n", component.id));
 
-	dts.push_str("export interface ComponentProps {\n");
-	for sig in &component.signals {
-		let t = infer_type(sig.initial_value.as_deref());
-		dts.push_str(&format!("\t{}: {};\n", sig.name, t));
+	if !template_props.is_empty() {
+		dts.push_str("export interface ComponentProps {\n");
+		for p in template_props {
+			dts.push_str(&format!("\t{}?: any;\n", p));
+		}
+		dts.push_str("}\n\n");
 	}
-	for d in &component.derived {
-		let t = infer_type(Some(&d.body));
-		dts.push_str(&format!("\treadonly {}: () => {};\n", d.name, t));
+
+	if !component.derived.is_empty() {
+		dts.push_str("export interface ComputedProps {\n");
+		for d in &component.derived {
+			let t = infer_type_from_expr(&d.body);
+			dts.push_str(&format!("\treadonly {}: () => {};\n", d.name, t));
+		}
+		dts.push_str("}\n\n");
 	}
-	dts.push_str("}\n\n");
-	dts.push_str("export default function(props: ComponentProps): any;\n");
+
+	let props_type = if template_props.is_empty() { "Record<string, any>" } else { "ComponentProps" };
+	dts.push_str(&format!("export default function(props: {}): any;\n", props_type));
 
 	Some(dts)
 }
 
-fn infer_type(initial_value: Option<&str>) -> &'static str {
-	match initial_value {
-		None | Some("") | Some("undefined") => "any",
-		Some(v) => infer_type_from_literal(v.trim()),
+fn infer_type_from_expr(expr: &str) -> &'static str {
+	let e = expr.trim();
+	if e.is_empty() || e == "undefined" {
+		return "any";
 	}
-}
-
-fn infer_type_from_literal(lit: &str) -> &'static str {
-	if lit == "true" || lit == "false" {
+	if e == "null" {
+		return "null";
+	}
+	if e == "true" || e == "false" {
 		return "boolean";
 	}
-	if lit.parse::<i64>().is_ok() || lit.parse::<f64>().is_ok() {
+	if let Ok(_) = e.parse::<i64>() {
 		return "number";
 	}
-	if (lit.starts_with('"') && lit.ends_with('"'))
-		|| (lit.starts_with('\'') && lit.ends_with('\''))
-		|| (lit.starts_with('`') && lit.ends_with('`'))
+	if let Ok(_) = e.parse::<f64>() {
+		return "number";
+	}
+	if let Some(s) = e.strip_prefix('-')
+		&& let Ok(_) = s.parse::<i64>()
+	{
+		return "number";
+	}
+	if (e.starts_with('"') && e.ends_with('"'))
+		|| (e.starts_with('\'') && e.ends_with('\''))
+		|| (e.starts_with('`') && e.ends_with('`'))
 	{
 		return "string";
 	}
-	if lit.starts_with('[') {
+	if e.starts_with('[') {
 		return "any[]";
 	}
-	if lit.starts_with('{') {
+	if e.starts_with('{') && !e.starts_with("{}") {
 		return "Record<string, any>";
 	}
-	if lit.starts_with("()") || lit.starts_with("(") {
-		return "any";
+
+	if e.starts_with("new ") {
+		let rest = &e[4..].trim_start();
+		if let Some(end) = rest.find(['(', ' ', '\t', '\n']) {
+			let name = &rest[..end];
+			return match name {
+				"String" => "string",
+				"Number" => "number",
+				"Boolean" => "boolean",
+				"Date" => "Date",
+				"RegExp" => "RegExp",
+				"Map" => "Map<any, any>",
+				"Set" => "Set<any>",
+				"Array" => "any[]",
+				"Error" | "TypeError" | "RangeError" | "SyntaxError" => "Error",
+				_ => "any",
+			};
+		}
 	}
-	if lit.starts_with("try") {
-		return "void";
+
+	if e.starts_with('!') || e.starts_with("!!") {
+		return "boolean";
 	}
-	if let Some(q) = lit.find(" ? ")
-		&& let Some(c) = lit.rfind(" : ")
+
+	if let Some(q) = e.find(" ? ")
+		&& let Some(c) = e.rfind(" : ")
 	{
-		let if_true = lit[q + 3..c].trim();
-		let if_false = lit[c + 3..].trim();
-		let t_true = infer_type_from_literal(if_true);
-		let t_false = infer_type_from_literal(if_false);
+		let if_true = e[q + 3..c].trim();
+		let if_false = e[c + 3..].trim();
+		let t_true = infer_type_from_expr(if_true);
+		let t_false = infer_type_from_expr(if_false);
 		if t_true == t_false {
 			return t_true;
 		}
 	}
-	if let Some(c) = lit.find(" ?? ") {
-		let rhs = lit[c + 4..].trim();
-		let t_rhs = infer_type_from_literal(rhs);
-		if t_rhs != "any" {
-			return t_rhs;
+
+	if e.contains(" ?? ") {
+		return "any"; // too complex to resolve types
+	}
+
+	if e.ends_with(".length") || e.ends_with(".size") {
+		return "number";
+	}
+	if e.ends_with(".toString()") {
+		return "string";
+	}
+	if e.ends_with(".join()") || e.ends_with(".join(") {
+		return "string";
+	}
+
+	if let Some(open) = e.find('(') {
+		let name = e[..open].trim();
+		if name.ends_with(".includes") || name.ends_with(".has")
+			|| name.ends_with(".some") || name.ends_with(".every")
+			|| name.ends_with(".isArray")
+		{
+			return "boolean";
+		}
+		if name.ends_with(".split") || name.ends_with(".replace") || name.ends_with(".replaceAll")
+			|| name.ends_with(".trim") || name.ends_with(".toUpperCase") || name.ends_with(".toLowerCase")
+			|| name.ends_with(".concat") || name.ends_with(".slice")
+			|| name.ends_with(".substring") || name.ends_with(".substr")
+			|| name.ends_with(".charAt") || name.ends_with(".padStart") || name.ends_with(".padEnd")
+		{
+			return "string";
+		}
+		if name == "String" || name.starts_with("String(") {
+			return "string";
+		}
+		if name == "Number" || name.starts_with("Number(") || name == "parseInt" || name == "parseFloat" {
+			return "number";
+		}
+		if name == "Boolean" || name.starts_with("Boolean(") {
+			return "boolean";
+		}
+		if name == "typeof" {
+			return "string";
 		}
 	}
+
+	let arith_ops = [" + ", " - ", " * ", " / ", " % ", " ** ", " | ", " & ", " ^ ", " << ", " >> ", " >>> "];
+	for op in &arith_ops {
+		if e.contains(op) {
+			return "number";
+		}
+	}
+
+	let cmp_ops = [" === ", " !== ", " == ", " != ", " >= ", " <= ", " > ", " < "];
+	for op in &cmp_ops {
+		if e.contains(op) {
+			return "boolean";
+		}
+	}
+
+	if e.starts_with("typeof ") || e.starts_with("instanceof ") {
+		return "boolean";
+	}
+
 	"any"
 }
 
@@ -83,39 +172,75 @@ mod tests {
 
 	#[test]
 	fn infer_boolean() {
-		assert_eq!(infer_type(Some("true")), "boolean");
-		assert_eq!(infer_type(Some("false")), "boolean");
+		assert_eq!(infer_type_from_expr("true"), "boolean");
+		assert_eq!(infer_type_from_expr("false"), "boolean");
+		assert_eq!(infer_type_from_expr("!active"), "boolean");
+		assert_eq!(infer_type_from_expr("!!active"), "boolean");
 	}
 
 	#[test]
 	fn infer_number() {
-		assert_eq!(infer_type(Some("0")), "number");
-		assert_eq!(infer_type(Some("42")), "number");
-		assert_eq!(infer_type(Some("-1")), "number");
-		assert_eq!(infer_type(Some("3.14")), "number");
+		assert_eq!(infer_type_from_expr("0"), "number");
+		assert_eq!(infer_type_from_expr("42"), "number");
+		assert_eq!(infer_type_from_expr("-1"), "number");
+		assert_eq!(infer_type_from_expr("3.14"), "number");
+		assert_eq!(infer_type_from_expr("count + 1"), "number");
+		assert_eq!(infer_type_from_expr("count * 2"), "number");
+		assert_eq!(infer_type_from_expr("a - b"), "number");
+		assert_eq!(infer_type_from_expr("a / b"), "number");
+		assert_eq!(infer_type_from_expr("items.length"), "number");
 	}
 
 	#[test]
 	fn infer_string() {
-		assert_eq!(infer_type(Some(r#""hello""#)), "string");
-		assert_eq!(infer_type(Some("'world'")), "string");
+		assert_eq!(infer_type_from_expr(r#""hello""#), "string");
+		assert_eq!(infer_type_from_expr("'world'"), "string");
+		assert_eq!(infer_type_from_expr("value.toString()"), "string");
+		assert_eq!(infer_type_from_expr("String(value)"), "string");
+	}
+
+	#[test]
+	fn infer_comparison() {
+		assert_eq!(infer_type_from_expr("a === b"), "boolean");
+		assert_eq!(infer_type_from_expr("a > b"), "boolean");
+		assert_eq!(infer_type_from_expr("a >= b"), "boolean");
+		assert_eq!(infer_type_from_expr("a !== b"), "boolean");
 	}
 
 	#[test]
 	fn infer_array() {
-		assert_eq!(infer_type(Some("[]")), "any[]");
-		assert_eq!(infer_type(Some("[1, 2, 3]")), "any[]");
+		assert_eq!(infer_type_from_expr("[]"), "any[]");
+		assert_eq!(infer_type_from_expr("[1, 2, 3]"), "any[]");
 	}
 
 	#[test]
 	fn infer_object() {
-		assert_eq!(infer_type(Some("{}")), "Record<string, any>");
+		assert_eq!(infer_type_from_expr("{ a: 1 }"), "Record<string, any>");
+	}
+
+	#[test]
+	fn infer_null() {
+		assert_eq!(infer_type_from_expr("null"), "null");
 	}
 
 	#[test]
 	fn infer_none() {
-		assert_eq!(infer_type(None), "any");
-		assert_eq!(infer_type(Some("")), "any");
-		assert_eq!(infer_type(Some("undefined")), "any");
+		assert_eq!(infer_type_from_expr(""), "any");
+		assert_eq!(infer_type_from_expr("undefined"), "any");
+	}
+
+	#[test]
+	fn infer_new() {
+		assert_eq!(infer_type_from_expr("new Date()"), "Date");
+		assert_eq!(infer_type_from_expr("new Map()"), "Map<any, any>");
+		assert_eq!(infer_type_from_expr("new Set()"), "Set<any>");
+		assert_eq!(infer_type_from_expr("new Error('x')"), "Error");
+	}
+
+	#[test]
+	fn infer_ternary() {
+		assert_eq!(infer_type_from_expr("ok ? 1 : 2"), "number");
+		assert_eq!(infer_type_from_expr("ok ? 'a' : 'b'"), "string");
+		assert_eq!(infer_type_from_expr("ok ? 1 : 'b'"), "any");
 	}
 }

@@ -7,7 +7,8 @@ export {
 	command,
 	form,
 	prerender,
+	redirect,
 	dispatchRemote,
 	handleRemote,
 } from "./remote.js";
-export { h, signal, derived, effect, renderComponent } from "@flare/runtime";
+export { h, $signal, $derived, $effect, renderComponent } from "@flare/runtime";

@@ -31,6 +31,7 @@ export default function flarePlugin(opts = {}) {
 	let reqId = 0;
 	let config = null;
 	let tempDir = null;
+	let compilerProcess = null;
 
 	if (opts.tempDir) {
 		tempDir = opts.tempDir;

@@ -1,3 +1,5 @@
+export { $head } from "./head.js";
+
 export function $if(condition, consequent, alternate) {
 	const c = condition();
 	const fn = c ? consequent : alternate;
@@ -7,6 +9,15 @@ export function $if(condition, consequent, alternate) {
 export function $each(iterable, _keyFn, mapFn) {
 	const items = iterable();
 	return items.flatMap((item, i) => mapFn(item, i));
+}
+
+export async function $await(promiseFn, pendingFn, thenFn, catchFn) {
+	try {
+		const value = await promiseFn();
+		return thenFn ? thenFn(value) : [];
+	} catch (e) {
+		return catchFn ? catchFn(e) : [];
+	}
 }
 
 function escapeHtml(str) {
@@ -19,28 +30,7 @@ function escapeHtml(str) {
 }
 
 export function h(tag, attrs, children) {
-	let html = `<${tag}`;
-	if (attrs) {
-		for (let [key, val] of Object.entries(attrs)) {
-			if (key.startsWith("on")) continue;
-			if (typeof val === "function") val = val();
-			if (typeof val === "boolean") {
-				if (val) html += ` ${key}`;
-			} else if (val != null) {
-				html += ` ${key}="${escapeHtml(String(val))}"`;
-			}
-		}
-	}
-	if (children && children.length > 0) {
-		html += ">";
-		for (const child of children) {
-			html += emitNode(child);
-		}
-		html += `</${tag}>`;
-	} else {
-		html += " />";
-	}
-	return { __html: html, tag };
+	return { tag, attrs: attrs || {}, children: children || [] };
 }
 
 export function text(value) {
@@ -98,8 +88,36 @@ async function* emitNode(node, signal) {
 		yield* emitNode(node.nodes, signal);
 		return;
 	}
-	if (node.__html) {
-		yield node.__html;
+	if (
+		node != null &&
+		typeof node === "object" &&
+		"children" in node &&
+		"tag" in node
+	) {
+		let html = `<${node.tag}`;
+		const attrs = node.attrs;
+		if (attrs) {
+			for (const [key, val] of Object.entries(attrs)) {
+				if (key.startsWith("on")) continue;
+				const v = typeof val === "function" ? val() : val;
+				if (typeof v === "boolean") {
+					if (v) html += ` ${key}`;
+				} else if (v != null) {
+					html += ` ${key}="${escapeHtml(String(v))}"`;
+				}
+			}
+		}
+		if (node.children.length > 0) {
+			html += ">";
+			yield html;
+			for (const child of node.children) {
+				yield* emitNode(child, signal);
+			}
+			yield `</${node.tag}>`;
+		} else {
+			html += " />";
+			yield html;
+		}
 		return;
 	}
 	if (Array.isArray(node)) {

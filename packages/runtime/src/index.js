@@ -1,5 +1,16 @@
-export { $signal, $derived, $effect, batch } from "./signals.js";
-export { h, text, mount, $if, $each, hot } from "./dom.js";
+export { $signal, $derived, $effect, batch, root } from "./signals.js";
+export {
+	h,
+	text,
+	mount,
+	insert,
+	template,
+	$if,
+	$each,
+	$await,
+	hot,
+} from "./dom.js";
+export { $head } from "./head.js";
 export { hydrate } from "./hydrate.js";
 export {
 	initDeferredResolver,

@@ -152,6 +152,11 @@ fn collapse_in_place(nodes: &mut Vec<IRNode>) -> u32 {
 			IRNode::BlockEach(e) => {
 				collapsed += collapse_in_place(&mut e.body);
 			}
+			IRNode::BlockAwait(a) => {
+				collapsed += collapse_in_place(&mut a.pending);
+				collapsed += collapse_in_place(&mut a.then_body);
+				collapsed += collapse_in_place(&mut a.catch_body);
+			}
 			IRNode::Slot(s) => {
 				collapsed += collapse_in_place(&mut s.fallback);
 			}

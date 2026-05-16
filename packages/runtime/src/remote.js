@@ -56,6 +56,9 @@ export function query(schema, fn) {
 	};
 
 	remote.name = fn.name || "anonymous";
+	const registryKey = remote.stableId || remote.name;
+	if (registryKey)
+		queryRegistry.set(registryKey, { __updateCache: remote.__updateCache });
 	return remote;
 }
 
@@ -143,6 +146,11 @@ export function command(schema, fn, opts = {}) {
 		if (!res.ok) throw new Error(await res.text());
 		const data = await res.json();
 
+		if (data && data._flareRedirect) {
+			window.location.href = data._flareRedirect;
+			return;
+		}
+
 		if (data.__refreshes) {
 			for (const [id, entry] of Object.entries(data.__refreshes)) {
 				const q = queryRegistry.get(id);
@@ -180,7 +188,12 @@ export function form(schema, fn) {
 			body: formData,
 		});
 		if (!res.ok) throw new Error(await res.text());
-		return res.json();
+		const data = await res.json();
+		if (data && data._flareRedirect) {
+			window.location.href = data._flareRedirect;
+			return;
+		}
+		return data;
 	};
 
 	action.name = fn.name || "anonymous";

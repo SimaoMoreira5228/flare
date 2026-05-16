@@ -63,6 +63,7 @@ fn node_counts(ir: &flare_compiler::ir::ComponentIR) -> serde_json::Value {
 			IRNode::Slot(_) => "slot",
 			IRNode::BlockIf(_) => "block_if",
 			IRNode::BlockEach(_) => "block_each",
+			IRNode::BlockAwait(_) => "block_await",
 			IRNode::Fragment(_) => "fragment",
 		};
 		*counts.entry(label).or_insert(serde_json::Value::Number(0.into())) =
@@ -146,6 +147,27 @@ fn fl_blocks_compile() {
 	let output = compile_fl(&fixture("blocks.fl"));
 	assert_json_snapshot!("fl_blocks_compile__summary", summary(&output));
 	insta::assert_snapshot!("fl_blocks_compile__js", &output.js_code);
+}
+
+#[test]
+fn fl_await_parse() {
+	let ir = parse_fl(&fixture("await.fl"));
+	assert_json_snapshot!("fl_await_parse__nodes", node_counts(&ir));
+
+	let flat = {
+		let mut v = Vec::new();
+		walk::flatten_nodes(&ir.root, &mut v);
+		v
+	};
+	let has_await = flat.iter().any(|n| matches!(n, IRNode::BlockAwait(_)));
+	assert!(has_await, "await.fl should produce a BlockAwait node");
+}
+
+#[test]
+fn fl_await_compile() {
+	let output = compile_fl(&fixture("await.fl"));
+	assert_json_snapshot!("fl_await_compile__summary", summary(&output));
+	insta::assert_snapshot!("fl_await_compile__js", &output.js_code);
 }
 
 #[test]

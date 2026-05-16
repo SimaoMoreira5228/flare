@@ -1,4 +1,5 @@
 import { renderComponent } from "@flare/runtime";
+import { setHeadContext, getHeadContext } from "@flare/runtime/head";
 
 function escapeHtml(str) {
 	return String(str)
@@ -40,6 +41,13 @@ export function renderPage(Component, props = {}, opts = {}) {
 	const nonce = opts.nonce ?? autoNonce();
 	const nonceAttr = ` nonce="${nonce}"`;
 	const ssrTimeout = opts.ssrTimeout ?? 10000;
+
+	setHeadContext({ title: null, meta: [], links: [] });
+	const vnodes = Component(props);
+	const headCtx = getHeadContext();
+
+	opts = { ...opts, head: headCtx };
+
 	return new ReadableStream({
 		async start(controller) {
 			const ac = new AbortController();
@@ -48,7 +56,6 @@ export function renderPage(Component, props = {}, opts = {}) {
 				ssrTimeout,
 			);
 			try {
-				const vnodes = Component(props);
 				for await (const chunk of renderComponent(
 					() => vnodes,
 					{},
@@ -106,7 +113,9 @@ export function renderLayout(Component, content) {
 }
 
 export function htmlDocument(bodyStream, opts = {}) {
-	const { viewTransition = true, title = "Flare App", nonce = "" } = opts;
+	const { viewTransition = true, nonce = "" } = opts;
+	const head = opts.head || { title: "Flare App", meta: [], links: [] };
+	const title = head.title || "Flare App";
 	const encoder = new TextEncoder();
 	const n = nonce ? ` nonce="${nonce}"` : "";
 	const csrf = opts.csrf || autoNonce();
@@ -126,12 +135,33 @@ if (document.startViewTransition) {
 </script>`
 		: "";
 
+	const metaHtml = head.meta
+		.map((m) => {
+			const attrs = [];
+			if (m.name) attrs.push(`name="${escapeHtml(m.name)}"`);
+			if (m.property) attrs.push(`property="${escapeHtml(m.property)}"`);
+			if (m.content) attrs.push(`content="${escapeHtml(m.content)}"`);
+			return `<meta ${attrs.join(" ")}>`;
+		})
+		.join("\n");
+
+	const linksHtml = head.links
+		.map((l) => {
+			const attrs = [];
+			if (l.rel) attrs.push(`rel="${escapeHtml(l.rel)}"`);
+			if (l.href) attrs.push(`href="${escapeHtml(l.href)}"`);
+			return `<link ${attrs.join(" ")}>`;
+		})
+		.join("\n");
+
 	const header = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(title)}</title>
+${metaHtml}
+${linksHtml}
 <meta name="view-transition" content="same-origin">
 <meta name="flare-csrf" content="${csrf}">
 ${transitionInline}

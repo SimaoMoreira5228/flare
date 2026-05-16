@@ -1,3 +1,5 @@
+#![deny(warnings)]
+
 pub mod analyzer;
 pub mod codegen;
 pub mod ir;
