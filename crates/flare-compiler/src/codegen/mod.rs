@@ -56,10 +56,6 @@ pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, p
 	} else {
 		vec!["insert".to_string(), "template".to_string()]
 	};
-	let has_reactive = has_signal || has_derived || has_effect;
-	if has_reactive {
-		runtime_imports.push("root".into());
-	}
 	if has_signal {
 		runtime_imports.push("$signal".into());
 	}
@@ -97,11 +93,6 @@ pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, p
 	buf.line_raw("export default function (props = {}) {");
 	buf.indent();
 
-	if has_reactive {
-		buf.line_raw("return root((_dispose) => {");
-		buf.indent();
-	}
-
 	for sig in &component.signals {
 		let init = sig.initial_value.clone().unwrap_or_else(|| "undefined".to_string());
 		buf.line(format!("const {} = $signal({});", sig.name, init));
@@ -122,11 +113,6 @@ pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, p
 	emit_nodes(&component.root, &mut buf, target, scoped_hash, None);
 	buf.dedent();
 	buf.line("];");
-
-	if has_reactive {
-		buf.dedent();
-		buf.line_raw("});");
-	}
 
 	buf.dedent();
 	buf.line_raw("}");

@@ -263,20 +263,22 @@ export function mount(Component, target) {
 	const parent =
 		typeof target === "string" ? document.querySelector(target) : target;
 	if (!parent) throw new Error(`Flare mount target not found: ${target}`);
+	if (parent.__flare_dispose) {
+		parent.__flare_dispose();
+	}
 	parent.innerHTML = "";
 	let dispose;
 	root((cleanup) => {
 		dispose = cleanup;
 		insert(parent, Component);
 	});
-	return () => {
+	const unmount = () => {
 		dispose();
 		parent.innerHTML = "";
+		delete parent.__flare_dispose;
 	};
-}
-
-export function renderComponent() {
-	throw new Error("renderComponent is server-only");
+	parent.__flare_dispose = unmount;
+	return unmount;
 }
 
 const HMR_DATA = new Map();

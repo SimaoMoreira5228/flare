@@ -160,7 +160,8 @@ export async function dispatchRemote(name, args) {
 		}
 		return { status: 200, body: result };
 	} catch (err) {
-		return { status: 500, body: { error: err.message } };
+		const status = err.status || 500;
+		return { status, body: { error: err.message, status } };
 	}
 }
 

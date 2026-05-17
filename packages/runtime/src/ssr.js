@@ -1,5 +1,18 @@
 export { $head } from "./head.js";
 
+export function $signal(initial) {
+	const read = () => initial;
+	read.set = () => {};
+	read.update = () => {};
+	return read;
+}
+
+export function $derived(fn) {
+	return fn;
+}
+
+export function $effect() {}
+
 export function $if(condition, consequent, alternate) {
 	const c = condition();
 	const fn = c ? consequent : alternate;

@@ -1,5 +1,5 @@
 import { renderComponent } from "@flare/runtime";
-import { setHeadContext, getHeadContext } from "@flare/runtime/head";
+export { setHeadContext, getHeadContext } from "@flare/runtime/head";
 
 function escapeHtml(str) {
 	return String(str)
@@ -42,11 +42,16 @@ export function renderPage(Component, props = {}, opts = {}) {
 	const nonceAttr = ` nonce="${nonce}"`;
 	const ssrTimeout = opts.ssrTimeout ?? 10000;
 
-	setHeadContext({ title: null, meta: [], links: [] });
-	const vnodes = Component(props);
-	const headCtx = getHeadContext();
-
-	opts = { ...opts, head: headCtx };
+	let vnodes, headCtx;
+	if (opts.head) {
+		headCtx = opts.head;
+		vnodes = Component(props);
+	} else {
+		setHeadContext({ title: null, meta: [], links: [] });
+		vnodes = Component(props);
+		headCtx = getHeadContext();
+		opts = { ...opts, head: headCtx };
+	}
 
 	return new ReadableStream({
 		async start(controller) {
@@ -105,11 +110,6 @@ export function renderPage(Component, props = {}, opts = {}) {
 			controller.close();
 		},
 	});
-}
-
-export function renderLayout(Component, content) {
-	const vnodes = Component({ children: content });
-	return renderComponent(() => vnodes, {});
 }
 
 export function htmlDocument(bodyStream, opts = {}) {

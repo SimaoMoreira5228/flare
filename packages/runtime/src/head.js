@@ -26,6 +26,7 @@ export function $head(tags) {
 				el = document.createElement("meta");
 				if (m.name) el.setAttribute("name", m.name);
 				if (m.property) el.setAttribute("property", m.property);
+				el.setAttribute("data-flare-head", "");
 				document.head.appendChild(el);
 			}
 			if (m.content != null) el.setAttribute("content", m.content);
@@ -37,6 +38,7 @@ export function $head(tags) {
 			if (!el) {
 				el = document.createElement("link");
 				el.setAttribute("rel", l.rel);
+				el.setAttribute("data-flare-head", "");
 				document.head.appendChild(el);
 			}
 			if (l.href) el.setAttribute("href", l.href);

@@ -1,10 +1,12 @@
 import { Router } from "@flare/router";
+import { setHeadContext, getHeadContext } from "@flare/runtime/head";
+import { renderComponent } from "@flare/runtime";
 import { renderPage, htmlDocument } from "./render.js";
 import { handleRemote } from "./remote.js";
 
 export class FlareServer {
-	constructor(manifest) {
-		this.router = new Router(manifest);
+	constructor(manifest, serverManifest) {
+		this.router = new Router(manifest, serverManifest);
 	}
 
 	async handle(request, platform = {}) {
@@ -23,16 +25,20 @@ export class FlareServer {
 
 		const matches = await this.router.loadPage(pathname);
 		if (matches) {
-			return await this.renderMatches(matches, pathname, platform);
+			return await this.renderMatches(matches, pathname, platform, {
+				partial: request.headers.get("X-Flare-Navigate") === "1",
+			});
 		}
 
 		return new Response("Not Found", { status: 404 });
 	}
 
-	async renderMatches(matches, pathname, platform) {
+	async renderMatches(matches, pathname, platform, opts = {}) {
 		const serverMatches = await this.router.loadServerModule(pathname);
 
-		const dataResults = await Promise.all(
+		setHeadContext({ title: null, meta: [], links: [] });
+
+		const results = await Promise.allSettled(
 			serverMatches.map(async (m) => {
 				if (m.load) {
 					return await m.load({ params: m.params, platform });
@@ -42,17 +48,46 @@ export class FlareServer {
 		);
 
 		let tree = null;
+		let errorStatus = 200;
 		for (let i = matches.length - 1; i >= 0; i--) {
 			const m = matches[i];
-			const data = dataResults[i] || {};
-			const props = { ...m.params, ...data, children: tree };
+			const r = results[i];
+			let data = {};
+			let error = null;
+			if (r.status === "fulfilled") {
+				data = r.value || {};
+			} else {
+				error = {
+					message: r.reason?.message || "Load failed",
+					status: r.reason?.status || 500,
+				};
+				if (errorStatus === 200) errorStatus = error.status;
+			}
+			const props = { ...m.params, ...data, error, children: tree };
 			tree = m.component(props);
 		}
 
-		const bodyStream = renderPage(() => tree, {});
-		const docStream = htmlDocument(bodyStream);
+		const headCtx = getHeadContext();
+
+		if (opts.partial) {
+			const bodyStream = renderComponent(() => tree, {});
+			const headers = {
+				"Content-Type": "text/html",
+				"X-Flare-Title": headCtx?.title || "",
+				"X-Flare-Meta": JSON.stringify(headCtx?.meta || []),
+				"X-Flare-Links": JSON.stringify(headCtx?.links || []),
+			};
+			return new Response(bodyStream, {
+				status: errorStatus,
+				headers,
+			});
+		}
+
+		const bodyStream = renderPage(() => tree, { head: headCtx });
+		const docStream = htmlDocument(bodyStream, { head: headCtx });
 
 		return new Response(docStream, {
+			status: errorStatus,
 			headers: { "Content-Type": "text/html" },
 		});
 	}

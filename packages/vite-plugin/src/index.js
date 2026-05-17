@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, writeFileSync, unlinkSync, mkdtempSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateManifest } from "./manifest.js";
+import { generateManifest, generateServerModules } from "./manifest.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const LARGE_FILE_THRESHOLD = 51200;
@@ -166,6 +166,8 @@ export default function flarePlugin(opts = {}) {
 		resolveId(id) {
 			if (id.startsWith("\0virtual:flare-style:")) return id;
 			if (id === "virtual:flare-manifest") return "\0virtual:flare-manifest";
+			if (id === "virtual:flare-manifest-server")
+				return "\0virtual:flare-manifest-server";
 		},
 
 		load(id) {
@@ -179,6 +181,19 @@ export default function flarePlugin(opts = {}) {
     path: ${JSON.stringify(route.path)},
     kind: ${JSON.stringify(route.kind)},
     loadComponent: () => import(${JSON.stringify(route.file)}),
+  },\n`;
+				}
+				code += "];\n";
+				return code;
+			}
+			if (id === "\0virtual:flare-manifest-server") {
+				const routesDir = join(config.root, "src/routes");
+				const serverModules = generateServerModules(routesDir);
+				let code = "export const serverManifest = [\n";
+				for (const mod of serverModules) {
+					code += `  {
+    path: ${JSON.stringify(mod.path)},
+    loadServer: () => import(${JSON.stringify(mod.file)}),
   },\n`;
 				}
 				code += "];\n";

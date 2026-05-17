@@ -11,7 +11,7 @@ export {
 	hot,
 } from "./dom.js";
 export { $head } from "./head.js";
-export { hydrate } from "./hydrate.js";
+export { hydrate, rehydrateIslands, disposeAllIslands } from "./hydrate.js";
 export {
 	initDeferredResolver,
 	getDeferredData,

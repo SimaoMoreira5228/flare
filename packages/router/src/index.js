@@ -46,7 +46,11 @@ function matchRoute(route, pathname) {
 }
 
 export class Router {
-	constructor(manifest = []) {
+	constructor(manifest = [], serverManifest = []) {
+		const serverMap = new Map();
+		for (const sm of serverManifest) {
+			serverMap.set(sm.path, sm.loadServer);
+		}
 		this.routes = manifest
 			.map((route) => {
 				const segments = segmentize(route.path);
@@ -54,6 +58,7 @@ export class Router {
 					segments.length > 0 && isCatchAll(segments[segments.length - 1]);
 				return {
 					...route,
+					loadServer: serverMap.get(route.path) || null,
 					segments,
 					hasCatchAll,
 					paramNames: segments
@@ -125,3 +130,5 @@ export class Router {
 		}
 	}
 }
+
+export { createClientRouter } from "./client.js";

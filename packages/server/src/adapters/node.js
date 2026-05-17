@@ -18,10 +18,11 @@ export function createServer(opts = {}) {
 		port = 3000,
 		manifest = [],
 		publicDir = "public",
+		clientDir = "dist/client",
 		dev = false,
 	} = opts;
 	const server = new FlareServer(manifest);
-	const handler = createRequestHandler(server, { publicDir, dev });
+	const handler = createRequestHandler(server, { publicDir, clientDir, dev });
 	const httpServer = createHttpServer(handler);
 	httpServer.listen(port, () => {
 		console.log(`Flare server running on http://localhost:${port}`);
@@ -30,14 +31,17 @@ export function createServer(opts = {}) {
 }
 
 export function createRequestHandler(server, opts = {}) {
-	const { publicDir = "public", dev = false } = opts;
+	const { publicDir = "public", clientDir = "dist/client", dev = false } = opts;
 	return async (req, res) => {
 		try {
 			const protocol = req.headers["x-forwarded-proto"] || "http";
 			const host = req.headers.host || "localhost";
 			const url = new URL(req.url, `${protocol}://${host}`);
 
-			if (await tryServeStatic(req, url.pathname, publicDir, dev, res)) return;
+			if (
+				await tryServeStatic(req, url.pathname, publicDir, clientDir, dev, res)
+			)
+				return;
 
 			const request = new Request(url, {
 				method: req.method,
@@ -69,25 +73,29 @@ export function createRequestHandler(server, opts = {}) {
 	};
 }
 
-async function tryServeStatic(_req, pathname, publicDir, dev, res) {
+async function tryServeStatic(_req, pathname, publicDir, clientDir, dev, res) {
 	if (dev) return false;
 	const resolved = pathname === "/" ? "/index.html" : pathname;
-	const safe = normalize(join(publicDir, resolved));
-	// SAFETY: `normalize` resolves `..` and `join` rejects absolute embed.
-	// Double-check that the result is within publicDir to prevent path traversal.
-	if (
-		!safe.startsWith(`${normalize(publicDir)}/`) &&
-		!safe.startsWith(`${publicDir}/`)
-	) {
-		return false;
-	}
-	if (existsSync(safe)) {
-		const ext = extname(safe);
-		res.writeHead(200, {
-			"Content-Type": MIME[ext] || "application/octet-stream",
-		});
-		res.end(readFileSync(safe));
-		return true;
+
+	const candidates = [publicDir];
+	if (clientDir && clientDir !== publicDir) candidates.push(clientDir);
+
+	for (const base of candidates) {
+		const safe = normalize(join(base, resolved));
+		if (
+			!safe.startsWith(`${normalize(base)}/`) &&
+			!safe.startsWith(`${base}/`)
+		) {
+			continue;
+		}
+		if (existsSync(safe)) {
+			const ext = extname(safe);
+			res.writeHead(200, {
+				"Content-Type": MIME[ext] || "application/octet-stream",
+			});
+			res.end(readFileSync(safe));
+			return true;
+		}
 	}
 	return false;
 }

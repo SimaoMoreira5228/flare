@@ -11,9 +11,46 @@ export { $signal, $derived, $effect, batch };
 
 let islandId = 0;
 
-export function hydrate(Component, opts = {}) {
-	const { client, props } = opts;
+const islandRegistry = new Map();
+
+function scheduleHydration(client, render, name) {
+	switch (client) {
+		case "load":
+			render();
+			break;
+		case "visible":
+			if (typeof IntersectionObserver !== "undefined") {
+				const observer = new IntersectionObserver((entries) => {
+					for (const entry of entries) {
+						if (entry.isIntersecting) {
+							observer.disconnect();
+							render();
+						}
+					}
+				});
+				const target = document.querySelector(`[data-flare-island="${name}"]`);
+				if (target) observer.observe(target);
+				else render();
+			} else {
+				render();
+			}
+			break;
+		case "idle":
+			if (typeof requestIdleCallback !== "undefined") {
+				requestIdleCallback(render, { timeout: 2000 });
+			} else {
+				setTimeout(render, 200);
+			}
+			break;
+		default:
+			render();
+	}
+}
+
+function createHydrator(Component, opts) {
 	const name = opts.id || Component.name || `island_${islandId++}`;
+	const { client, props } = opts;
+	let dispose = null;
 
 	const render = () => {
 		const rootNode = document.querySelector(`[data-flare-island="${name}"]`);
@@ -27,6 +64,7 @@ export function hydrate(Component, opts = {}) {
 		);
 
 		createRoot((_cleanup) => {
+			dispose = _cleanup;
 			let claimedIndex = 0;
 			const allChildren = Array.from(rootNode.childNodes);
 
@@ -61,10 +99,10 @@ export function hydrate(Component, opts = {}) {
 							endMarker = curr;
 
 							if (typeof accessor === "function") {
-								const currentHydration = hydration;
+								const ctx = this;
 								setHydrationContext(null);
 								insert(parent, accessor, endMarker, nodes);
-								setHydrationContext(currentHydration);
+								setHydrationContext(ctx);
 							}
 							return;
 						}
@@ -79,35 +117,39 @@ export function hydrate(Component, opts = {}) {
 		rootNode.setAttribute("data-flare-hydrated", "");
 	};
 
-	switch (client) {
-		case "load":
-			render();
-			break;
-		case "visible":
-			if (typeof IntersectionObserver !== "undefined") {
-				const observer = new IntersectionObserver((entries) => {
-					for (const entry of entries) {
-						if (entry.isIntersecting) {
-							observer.disconnect();
-							render();
-						}
-					}
-				});
-				const target = document.querySelector(`[data-flare-island="${name}"]`);
-				if (target) observer.observe(target);
-				else render();
-			} else {
-				render();
-			}
-			break;
-		case "idle":
-			if (typeof requestIdleCallback !== "undefined") {
-				requestIdleCallback(render, { timeout: 2000 });
-			} else {
-				setTimeout(render, 200);
-			}
-			break;
-		default:
-			render();
+	const cleanup = () => {
+		if (dispose) {
+			dispose();
+			dispose = null;
+		}
+	};
+
+	return { name, client, render, cleanup };
+}
+
+export function hydrate(Component, opts = {}) {
+	const { name, client, render, cleanup } = createHydrator(Component, opts);
+	islandRegistry.set(name, { client, render, cleanup });
+	scheduleHydration(client, render, name);
+	return () => {
+		cleanup();
+		islandRegistry.delete(name);
+	};
+}
+
+export function rehydrateIslands() {
+	for (const [name, entry] of islandRegistry) {
+		const rootNode = document.querySelector(`[data-flare-island="${name}"]`);
+		if (!rootNode) continue;
+		if (rootNode.hasAttribute("data-flare-hydrated")) continue;
+		entry.cleanup();
+		scheduleHydration(entry.client, entry.render, name);
 	}
+}
+
+export function disposeAllIslands() {
+	for (const [, entry] of islandRegistry) {
+		entry.cleanup();
+	}
+	islandRegistry.clear();
 }

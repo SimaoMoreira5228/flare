@@ -1,12 +1,10 @@
-// Deferred data runtime — reads from window.__flare_deferred (set by SSR inline script)
-// or falls back to scanning remaining script[type="flare/defer"] nodes.
+let _deferredInitialized = false;
 
 export function initDeferredResolver() {
-	if (initDeferredResolver._done) return;
-	initDeferredResolver._done = true;
+	if (_deferredInitialized) return;
+	_deferredInitialized = true;
 
 	if (typeof window !== "undefined" && window.__flare_deferred) {
-		// Already resolved by SSR inline script — process remaining nodes
 		for (const s of document.querySelectorAll('script[type="flare/defer"]')) {
 			try {
 				for (const line of s.textContent.trim().split("\n")) {

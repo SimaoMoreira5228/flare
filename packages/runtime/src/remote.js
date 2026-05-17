@@ -143,11 +143,21 @@ export function command(schema, fn, opts = {}) {
 				invalidates: opts.invalidates || [],
 			}),
 		});
-		if (!res.ok) throw new Error(await res.text());
-		const data = await res.json();
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) {
+			return {
+				error: data.error || "Request failed",
+				status: res.status,
+				issues: data.issues,
+			};
+		}
 
 		if (data && data._flareRedirect) {
-			window.location.href = data._flareRedirect;
+			if (typeof window.__flare_navigate === "function") {
+				window.__flare_navigate(data._flareRedirect);
+			} else {
+				window.location.href = data._flareRedirect;
+			}
 			return;
 		}
 
@@ -187,10 +197,20 @@ export function form(schema, fn) {
 			},
 			body: formData,
 		});
-		if (!res.ok) throw new Error(await res.text());
-		const data = await res.json();
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) {
+			return {
+				error: data.error || "Request failed",
+				status: res.status,
+				issues: data.issues,
+			};
+		}
 		if (data && data._flareRedirect) {
-			window.location.href = data._flareRedirect;
+			if (typeof window.__flare_navigate === "function") {
+				window.__flare_navigate(data._flareRedirect);
+			} else {
+				window.location.href = data._flareRedirect;
+			}
 			return;
 		}
 		return data;
