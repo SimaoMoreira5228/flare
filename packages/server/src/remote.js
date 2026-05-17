@@ -24,17 +24,6 @@ export function query(schema, fn) {
 	return q;
 }
 
-query.live = (schema, fn) => {
-	if (typeof schema === "function") {
-		fn = schema;
-		schema = null;
-	}
-	return register(fn.name || `ql_${handlers.size}`, fn, {
-		type: "live_query",
-		schema,
-	});
-};
-
 export function command(schema, fn) {
 	if (typeof schema === "function") {
 		fn = schema;

@@ -5,16 +5,14 @@ pub enum ExprKind {
 		callee: String,
 		args: Vec<String>,
 	},
-	Ident(String),
-	Other,
 }
 
 impl Parser<'_> {
-	pub fn parse_expr_type(&mut self) -> ExprKind {
+	pub fn parse_expr_type(&mut self) -> Option<ExprKind> {
 		self.skip_ws();
 		let ident = self.read_ident();
 		if ident.is_empty() {
-			return ExprKind::Other;
+			return None;
 		}
 		self.skip_ws();
 		if self.peek() == Some('(') {
@@ -81,8 +79,9 @@ impl Parser<'_> {
 					}
 				}
 			}
-			return ExprKind::Call { callee: ident, args };
+			Some(ExprKind::Call { callee: ident, args })
+		} else {
+			None
 		}
-		ExprKind::Ident(ident)
 	}
 }

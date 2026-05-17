@@ -329,7 +329,6 @@ fn parse_reactive_text(text: &str, lowerer: &mut JsxLower) -> Vec<IRNode> {
 			nodes.push(IRNode::ReactiveText(ReactiveTextNode {
 				id: lowerer.next_id(),
 				expression,
-				dependencies: Vec::new(),
 				span: Span::default(),
 			}));
 			current = &current[start + end + 1..];

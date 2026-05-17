@@ -2,12 +2,12 @@ use std::collections::{HashMap, HashSet};
 
 use miette::Result;
 
+use crate::ir::utils::is_signal_referenced;
 use crate::ir::*;
 
 pub struct AnalysisResult {
 	pub component: ComponentIR,
 	pub signal_readers: HashMap<NodeId, Vec<NodeId>>,
-	pub static_nodes: HashSet<NodeId>,
 	pub props: HashSet<String>,
 }
 
@@ -15,7 +15,6 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 	let signal_names: HashMap<String, NodeId> = component.signals.iter().map(|s| (s.name.clone(), s.id)).collect();
 
 	let mut signal_readers: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
-	let mut static_nodes: HashSet<NodeId> = HashSet::new();
 	let mut props: HashSet<String> = HashSet::new();
 
 	let mut walk = |node: &IRNode| {
@@ -23,14 +22,6 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 		let deps = resolve_node_dependencies(node, &signal_names);
 		for &dep_sig_id in &deps {
 			signal_readers.entry(dep_sig_id).or_default().push(nid);
-		}
-		if deps.is_empty()
-			&& (matches!(node, IRNode::Text(_))
-				|| match node {
-					IRNode::Element(n) => n.is_static && n.children.is_empty(),
-					_ => false,
-				}) {
-			static_nodes.insert(nid);
 		}
 
 		match node {
@@ -82,7 +73,6 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 	Ok(AnalysisResult {
 		component,
 		signal_readers,
-		static_nodes,
 		props,
 	})
 }

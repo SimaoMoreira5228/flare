@@ -48,10 +48,14 @@ export function $signal(initial) {
 	read.set = (next) => {
 		if (Object.is(value, next)) return;
 		value = typeof next === "function" ? next(value) : next;
-		for (const sub of subs) {
+		for (const sub of [...subs]) {
 			if (!sub._dirty) {
 				sub._dirty = true;
-				pendingEffects.add(sub);
+				if (sub._isEffect) {
+					pendingEffects.add(sub);
+				} else {
+					sub._run();
+				}
 			}
 		}
 		if (pendingEffects.size > 0) scheduleBatch();
@@ -60,7 +64,7 @@ export function $signal(initial) {
 	read.update = (fn) => read.set(fn(value));
 	read._subs = subs;
 	read._dispose = () => {
-		for (const sub of subs) sub._subs.delete(read);
+		for (const sub of [...subs]) sub._subs.delete(read);
 		subs.clear();
 	};
 	if (currentOwner) currentOwner._cleanups.push(read._dispose);
@@ -91,10 +95,14 @@ export function $derived(fn) {
 				currentOwner = prevOwner;
 			}
 			memo._dirty = false;
-			for (const sub of subs) {
+			for (const sub of [...subs]) {
 				if (!sub._dirty) {
 					sub._dirty = true;
-					pendingEffects.add(sub);
+					if (sub._isEffect) {
+						pendingEffects.add(sub);
+					} else {
+						sub._run();
+					}
 				}
 			}
 			if (pendingEffects.size > 0) scheduleBatch();
@@ -134,6 +142,7 @@ export function $effect(fn) {
 		_subs: new Set(),
 		_cleanups: [],
 		_dirty: true,
+		_isEffect: true,
 		_run: () => {
 			if (typeof cleanup === "function") {
 				cleanup();

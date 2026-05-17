@@ -112,13 +112,7 @@ pub fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
 					}
 					"$derived" | "flare_derived" => {
 						let id = parser.lowerer.next_id();
-						parser.lowerer.derived.push(DerivedDecl {
-							id,
-							name,
-							dependencies: Vec::new(),
-							body,
-							inline: false,
-						});
+						parser.lowerer.derived.push(DerivedDecl { id, name, body });
 					}
 					_ => {}
 				}
@@ -151,11 +145,7 @@ pub fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
 			};
 			if callee == "$effect" || callee == "flare_effect" {
 				let id = parser.lowerer.next_id();
-				parser.lowerer.effects.push(EffectDecl {
-					id,
-					dependencies: Vec::new(),
-					body,
-				});
+				parser.lowerer.effects.push(EffectDecl { id, body });
 			}
 			if parser.peek() == Some(';') {
 				parser.advance();

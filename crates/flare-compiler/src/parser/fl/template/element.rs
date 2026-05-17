@@ -198,7 +198,6 @@ pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Resu
 					children.push(IRNode::ReactiveText(ReactiveTextNode {
 						id: parser.lowerer.next_id(),
 						expression: trimmed,
-						dependencies: Vec::new(),
 						span: Span {
 							start: parser.pos - expr.len() - 2,
 							end: parser.pos,

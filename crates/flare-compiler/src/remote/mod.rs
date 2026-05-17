@@ -6,7 +6,6 @@ pub struct RemoteFunction {
 	pub name: String,
 	pub stable_id: String,
 	pub fn_type: RemoteFnType,
-	pub schema: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -16,13 +15,6 @@ pub enum RemoteFnType {
 	Command,
 	Form,
 	Prerender,
-}
-
-#[derive(Debug, Serialize)]
-pub struct RemoteCodegen {
-	pub client_wrappers: String,
-	pub server_registrations: String,
-	pub type_declarations: String,
 }
 
 struct Cursor {
@@ -171,7 +163,7 @@ impl Cursor {
 
 pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 	let mut functions = Vec::new();
-	let path_hash = hash_string(path);
+	let path_hash = crate::util::hash_string(path);
 	let mut cur = Cursor::new(source);
 
 	while !cur.done() {
@@ -272,55 +264,16 @@ pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 		}
 		cur.advance();
 
-		let args_start = cur.pos;
 		cur.skip_parens();
-		let args_end = cur.pos.saturating_sub(1);
-
-		let args_str: String = cur.chars[args_start..args_end].iter().collect();
-		let schema = detect_schema(&args_str);
 
 		functions.push(RemoteFunction {
 			stable_id: format!("{}_{}", path_hash, name),
 			name,
 			fn_type: fn_type.unwrap(),
-			schema,
 		});
 	}
 
 	Ok(functions)
-}
-
-fn detect_schema(args: &str) -> Option<String> {
-	let trimmed = args.trim();
-	if trimmed.starts_with('v') || trimmed.starts_with('z') {
-		let mut cur = Cursor::new(trimmed);
-		let mut depth = 0i32;
-		let mut end: Option<usize> = None;
-		while cur.pos < trimmed.len() {
-			match trimmed[cur.pos..].chars().next() {
-				Some('(') => depth += 1,
-				Some(')') => {
-					depth -= 1;
-					if depth < 0 {
-						end = Some(cur.pos);
-						break;
-					}
-				}
-				Some(',') if depth == 0 && cur.pos > 0 => {
-					end = Some(cur.pos);
-					break;
-				}
-				_ => {}
-			}
-			cur.pos += 1;
-			if depth == 0 && cur.pos == trimmed.len() {
-				end = Some(trimmed.len());
-			}
-		}
-		end.map(|e| trimmed[..e].trim().to_string())
-	} else {
-		None
-	}
 }
 
 pub fn generate_client_wrappers(functions: &[RemoteFunction]) -> String {
@@ -371,14 +324,6 @@ pub fn generate_type_declarations(functions: &[RemoteFunction]) -> String {
 	out
 }
 
-fn hash_string(s: &str) -> String {
-	use std::collections::hash_map::DefaultHasher;
-	use std::hash::{Hash, Hasher};
-	let mut hasher = DefaultHasher::new();
-	s.hash(&mut hasher);
-	format!("{:x}", hasher.finish())
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -410,19 +355,6 @@ export const getLivePost = query.live(async function*(slug) {
 	}
 
 	#[test]
-	fn parse_query_with_schema() {
-		let source = r#"import { query } from 'flare/remote';
-import * as v from 'valibot';
-export const getPost = query(v.string(), async (slug) => {
-  return slug;
-});"#;
-		let fns = parse_remote(source, "test.ts").unwrap();
-		assert_eq!(fns.len(), 1);
-		assert_eq!(fns[0].name, "getPost");
-		assert!(fns[0].schema.is_some());
-	}
-
-	#[test]
 	fn parse_multiple_exports() {
 		let source = r#"
 export const getPost = query(async (slug) => slug);
@@ -440,7 +372,6 @@ export const createPost = command(async (data) => data);
 			stable_id: "test_getPost".into(),
 			name: "getPost".into(),
 			fn_type: RemoteFnType::Query,
-			schema: None,
 		}];
 		let out = generate_client_wrappers(&fns);
 		assert!(out.contains("getPost"));
@@ -453,7 +384,6 @@ export const createPost = command(async (data) => data);
 			stable_id: "test_getPost".into(),
 			name: "getPost".into(),
 			fn_type: RemoteFnType::Query,
-			schema: None,
 		}];
 		let out = generate_type_declarations(&fns);
 		assert!(out.contains("getPost"));

@@ -44,7 +44,6 @@ impl Parser<'_> {
 				self.advance();
 			}
 			self.skip_ws();
-			lowerer.exports.push("default".to_string());
 			if self.starts_with("function") {
 				self.parse_function_decl(lowerer)?;
 			} else if self.starts_with("class") {
@@ -65,8 +64,7 @@ impl Parser<'_> {
 		match self.peek() {
 			Some('<') => self.parse_jsx_root(lowerer),
 			_ => {
-				let ek = self.parse_expr_type();
-				if let ExprKind::Call { callee, .. } = &ek
+				if let Some(ExprKind::Call { callee, .. }) = self.parse_expr_type()
 					&& (callee == "$signal" || callee == "flare_signal")
 				{
 					let sid = lowerer.next_id();
@@ -204,8 +202,7 @@ impl Parser<'_> {
 		if self.peek() == Some('=') {
 			self.advance();
 			self.skip_ws();
-			let ek = self.parse_expr_type();
-			if let ExprKind::Call { callee, args } = &ek {
+			if let Some(ExprKind::Call { callee, args }) = self.parse_expr_type() {
 				match callee.as_str() {
 					"$signal" | "flare_signal" => {
 						let sn = names.first().cloned().unwrap_or_default();
@@ -223,9 +220,7 @@ impl Parser<'_> {
 						lowerer.derived.push(DerivedDecl {
 							id,
 							name: dn,
-							dependencies: Vec::new(),
 							body: Self::strip_arrow_wrapper(&body),
-							inline: false,
 						});
 					}
 					"$effect" | "flare_effect" => {
@@ -233,7 +228,6 @@ impl Parser<'_> {
 						let body = args.first().cloned().unwrap_or_default();
 						lowerer.effects.push(EffectDecl {
 							id,
-							dependencies: Vec::new(),
 							body: Self::strip_arrow_wrapper(&body),
 						});
 					}

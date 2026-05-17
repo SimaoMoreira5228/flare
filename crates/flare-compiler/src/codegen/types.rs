@@ -6,7 +6,7 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String]) -> Opt
 	}
 
 	let mut dts = String::new();
-	dts.push_str(&format!("// Flare types: {}\n", component.id));
+	dts.push_str("// Flare types\n");
 
 	if !template_props.is_empty() {
 		dts.push_str("export interface ComponentProps {\n");
@@ -25,7 +25,11 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String]) -> Opt
 		dts.push_str("}\n\n");
 	}
 
-	let props_type = if template_props.is_empty() { "Record<string, any>" } else { "ComponentProps" };
+	let props_type = if template_props.is_empty() {
+		"Record<string, any>"
+	} else {
+		"ComponentProps"
+	};
 	dts.push_str(&format!("export default function(props: {}): any;\n", props_type));
 
 	Some(dts)
@@ -42,10 +46,10 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 	if e == "true" || e == "false" {
 		return "boolean";
 	}
-	if let Ok(_) = e.parse::<i64>() {
+	if e.parse::<i64>().is_ok() {
 		return "number";
 	}
-	if let Ok(_) = e.parse::<f64>() {
+	if e.parse::<f64>().is_ok() {
 		return "number";
 	}
 	if let Some(s) = e.strip_prefix('-')
@@ -117,17 +121,27 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 
 	if let Some(open) = e.find('(') {
 		let name = e[..open].trim();
-		if name.ends_with(".includes") || name.ends_with(".has")
-			|| name.ends_with(".some") || name.ends_with(".every")
+		if name.ends_with(".includes")
+			|| name.ends_with(".has")
+			|| name.ends_with(".some")
+			|| name.ends_with(".every")
 			|| name.ends_with(".isArray")
 		{
 			return "boolean";
 		}
-		if name.ends_with(".split") || name.ends_with(".replace") || name.ends_with(".replaceAll")
-			|| name.ends_with(".trim") || name.ends_with(".toUpperCase") || name.ends_with(".toLowerCase")
-			|| name.ends_with(".concat") || name.ends_with(".slice")
-			|| name.ends_with(".substring") || name.ends_with(".substr")
-			|| name.ends_with(".charAt") || name.ends_with(".padStart") || name.ends_with(".padEnd")
+		if name.ends_with(".split")
+			|| name.ends_with(".replace")
+			|| name.ends_with(".replaceAll")
+			|| name.ends_with(".trim")
+			|| name.ends_with(".toUpperCase")
+			|| name.ends_with(".toLowerCase")
+			|| name.ends_with(".concat")
+			|| name.ends_with(".slice")
+			|| name.ends_with(".substring")
+			|| name.ends_with(".substr")
+			|| name.ends_with(".charAt")
+			|| name.ends_with(".padStart")
+			|| name.ends_with(".padEnd")
 		{
 			return "string";
 		}
@@ -145,7 +159,9 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 		}
 	}
 
-	let arith_ops = [" + ", " - ", " * ", " / ", " % ", " ** ", " | ", " & ", " ^ ", " << ", " >> ", " >>> "];
+	let arith_ops = [
+		" + ", " - ", " * ", " / ", " % ", " ** ", " | ", " & ", " ^ ", " << ", " >> ", " >>> ",
+	];
 	for op in &arith_ops {
 		if e.contains(op) {
 			return "number";

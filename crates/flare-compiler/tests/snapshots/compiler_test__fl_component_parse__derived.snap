@@ -6,8 +6,6 @@ expression: "&ir.derived"
   {
     "id": 2,
     "name": "doubled",
-    "dependencies": [],
-    "body": "count() * 2",
-    "inline": false
+    "body": "count() * 2"
   }
 ]

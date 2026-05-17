@@ -30,11 +30,7 @@ impl Parser<'_> {
 				};
 				attrs.push(Attribute {
 					name: format!("on{}", ns_part),
-					value: AttrValue::Event {
-						event: ns_part,
-						handler,
-						dependencies: Vec::new(),
-					},
+					value: AttrValue::Event { event: ns_part, handler },
 				});
 				return;
 			}
@@ -70,13 +66,9 @@ impl Parser<'_> {
 				AttrValue::Event {
 					event: attr_name[2..].to_lowercase(),
 					handler: raw,
-					dependencies: Vec::new(),
 				}
 			} else if crate::parser::lex::is_likely_dynamic(&raw) {
-				AttrValue::Dynamic {
-					expression: raw,
-					dependencies: Vec::new(),
-				}
+				AttrValue::Dynamic { expression: raw }
 			} else {
 				AttrValue::Static(raw)
 			};

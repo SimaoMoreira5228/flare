@@ -1,7 +1,6 @@
-export { $signal, $derived, $effect, batch, root } from "./signals.js";
+export { $signal, $derived, $effect, batch, root, untrack } from "./signals.js";
 export {
 	h,
-	text,
 	mount,
 	insert,
 	template,

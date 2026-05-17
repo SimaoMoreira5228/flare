@@ -1,5 +1,9 @@
 let _deferredInitialized = false;
 
+export function resetDeferredInit() {
+	_deferredInitialized = false;
+}
+
 export function initDeferredResolver() {
 	if (_deferredInitialized) return;
 	_deferredInitialized = true;

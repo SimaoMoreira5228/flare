@@ -1,8 +1,8 @@
-pub fn is_ident_char(c: char) -> bool {
+pub(crate) fn is_ident_char(c: char) -> bool {
 	c.is_alphanumeric() || c == '_' || c == '$'
 }
 
-pub fn is_signal_referenced(expr: &str, name: &str) -> bool {
+pub(crate) fn is_signal_referenced(expr: &str, name: &str) -> bool {
 	if name.is_empty() || expr.is_empty() {
 		return false;
 	}

@@ -50,7 +50,6 @@ fn parse_if_block(
 		IRNode::BlockIf(BlockIf {
 			id,
 			condition: condition.trim().to_string(),
-			dependencies: Vec::new(),
 			consequent,
 			alternate,
 			span: Span {
@@ -110,7 +109,6 @@ fn parse_each_block(
 			item_name,
 			index_name,
 			key_name,
-			dependencies: Vec::new(),
 			body,
 			span: Span {
 				start: start_pos,
@@ -197,7 +195,6 @@ fn parse_await_block(
 		IRNode::BlockAwait(BlockAwait {
 			id,
 			expression: expression.trim().to_string(),
-			dependencies: Vec::new(),
 			pending,
 			then_name,
 			then_body,
@@ -245,7 +242,6 @@ pub(super) fn parse_attr_or_directive(
 				value: AttrValue::Event {
 					event: directive,
 					handler,
-					dependencies: Vec::new(),
 				},
 			});
 			return;
@@ -263,7 +259,6 @@ pub(super) fn parse_attr_or_directive(
 				name: directive.clone(),
 				value: AttrValue::Dynamic {
 					expression: format!("{}()", expr),
-					dependencies: Vec::new(),
 				},
 			});
 			attrs.push(Attribute {
@@ -271,7 +266,6 @@ pub(super) fn parse_attr_or_directive(
 				value: AttrValue::Event {
 					event: "input".to_string(),
 					handler: format!("(e) => {}.set(e.target.value)", expr),
-					dependencies: Vec::new(),
 				},
 			});
 			return;
@@ -305,10 +299,7 @@ pub(super) fn parse_attr_or_directive(
 		parser.skip_ws();
 		let val = super::read_attr_value(parser);
 		let av = if lex::is_likely_dynamic(&val) {
-			AttrValue::Dynamic {
-				expression: val,
-				dependencies: Vec::new(),
-			}
+			AttrValue::Dynamic { expression: val }
 		} else {
 			AttrValue::Static(val)
 		};
@@ -328,9 +319,5 @@ pub(super) fn parse_attr_or_directive(
 }
 
 fn capitalize_first(s: &str) -> String {
-	let mut c = s.chars();
-	match c.next() {
-		None => String::new(),
-		Some(f) => f.to_uppercase().to_string() + c.as_str(),
-	}
+	crate::util::capitalize(s)
 }

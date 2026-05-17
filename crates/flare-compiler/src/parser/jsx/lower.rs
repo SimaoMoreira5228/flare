@@ -6,7 +6,6 @@ pub struct JsxLower {
 	pub derived: Vec<DerivedDecl>,
 	pub effects: Vec<EffectDecl>,
 	pub styles: Vec<ScopedStyle>,
-	pub exports: Vec<String>,
 	pub next_id: NodeId,
 	pub source: String,
 }
@@ -19,7 +18,6 @@ impl JsxLower {
 			derived: Vec::new(),
 			effects: Vec::new(),
 			styles: Vec::new(),
-			exports: Vec::new(),
 			next_id: 1,
 			source: source.to_string(),
 		}
@@ -33,27 +31,23 @@ impl JsxLower {
 
 	pub fn into_ir(self) -> ComponentIR {
 		ComponentIR {
-			id: String::new(),
 			source: self.source,
 			root: self.root,
 			signals: self.signals,
 			derived: self.derived,
 			effects: self.effects,
 			styles: self.styles,
-			exports: self.exports,
 		}
 	}
 
 	pub fn take_ir(&mut self) -> ComponentIR {
 		ComponentIR {
-			id: String::new(),
 			source: std::mem::take(&mut self.source),
 			root: std::mem::take(&mut self.root),
 			signals: std::mem::take(&mut self.signals),
 			derived: std::mem::take(&mut self.derived),
 			effects: std::mem::take(&mut self.effects),
 			styles: std::mem::take(&mut self.styles),
-			exports: std::mem::take(&mut self.exports),
 		}
 	}
 }

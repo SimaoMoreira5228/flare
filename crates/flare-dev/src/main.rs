@@ -171,7 +171,6 @@ async fn run_watch_json() -> miette::Result<()> {
 			if let Ok(msg) = serde_json::from_str::<CompileRequest>(&line) {
 				let target = match msg.target.as_deref() {
 					Some("server") => BuildTarget::Server,
-					Some("test") => BuildTarget::Test,
 					_ => BuildTarget::Client,
 				};
 

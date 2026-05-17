@@ -19,14 +19,12 @@ impl From<(usize, usize)> for Span {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentIR {
-	pub id: String,
 	pub source: String,
 	pub root: Vec<IRNode>,
 	pub signals: Vec<SignalDecl>,
 	pub derived: Vec<DerivedDecl>,
 	pub effects: Vec<EffectDecl>,
 	pub styles: Vec<ScopedStyle>,
-	pub exports: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,16 +38,12 @@ pub struct SignalDecl {
 pub struct DerivedDecl {
 	pub id: NodeId,
 	pub name: String,
-	pub dependencies: Vec<NodeId>,
 	pub body: String,
-
-	pub inline: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EffectDecl {
 	pub id: NodeId,
-	pub dependencies: Vec<NodeId>,
 	pub body: String,
 }
 
@@ -93,7 +87,6 @@ pub struct TextNode {
 pub struct ReactiveTextNode {
 	pub id: NodeId,
 	pub expression: String,
-	pub dependencies: Vec<NodeId>,
 	pub span: Span,
 }
 
@@ -119,7 +112,6 @@ pub struct SlotNode {
 pub struct BlockIf {
 	pub id: NodeId,
 	pub condition: String,
-	pub dependencies: Vec<NodeId>,
 	pub consequent: Vec<IRNode>,
 	pub alternate: Vec<IRNode>,
 	pub span: Span,
@@ -132,7 +124,6 @@ pub struct BlockEach {
 	pub item_name: String,
 	pub index_name: Option<String>,
 	pub key_name: Option<String>,
-	pub dependencies: Vec<NodeId>,
 	pub body: Vec<IRNode>,
 	pub span: Span,
 }
@@ -141,7 +132,6 @@ pub struct BlockEach {
 pub struct BlockAwait {
 	pub id: NodeId,
 	pub expression: String,
-	pub dependencies: Vec<NodeId>,
 	pub pending: Vec<IRNode>,
 	pub then_name: Option<String>,
 	pub then_body: Vec<IRNode>,
@@ -168,12 +158,10 @@ pub enum AttrValue {
 	Static(String),
 	Dynamic {
 		expression: String,
-		dependencies: Vec<NodeId>,
 	},
 	Event {
 		event: String,
 		handler: String,
-		dependencies: Vec<NodeId>,
 	},
 }
 

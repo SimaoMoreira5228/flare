@@ -99,10 +99,9 @@ function createHydrator(Component, opts) {
 							endMarker = curr;
 
 							if (typeof accessor === "function") {
-								const ctx = this;
 								setHydrationContext(null);
 								insert(parent, accessor, endMarker, nodes);
-								setHydrationContext(ctx);
+								setHydrationContext(this);
 							}
 							return;
 						}

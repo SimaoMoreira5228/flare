@@ -57,7 +57,6 @@ impl Parser<'_> {
 							children.push(IRNode::ReactiveText(ReactiveTextNode {
 								id: lowerer.next_id(),
 								expression: expr.trim().to_string(),
-								dependencies: Vec::new(),
 								span: Span {
 									start: self.pos - expr.len() - 4,
 									end: self.pos,
@@ -86,7 +85,6 @@ impl Parser<'_> {
 							children.push(IRNode::ReactiveText(ReactiveTextNode {
 								id: lowerer.next_id(),
 								expression: trimmed,
-								dependencies: Vec::new(),
 								span: Span {
 									start: self.pos - expr.len() - 2,
 									end: self.pos,

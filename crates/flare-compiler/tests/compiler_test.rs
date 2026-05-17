@@ -90,7 +90,6 @@ fn jsx_counter_parse() {
 	assert_json_snapshot!("jsx_counter_parse__signals", &ir.signals);
 	assert_json_snapshot!("jsx_counter_parse__derived", &ir.derived);
 	assert_json_snapshot!("jsx_counter_parse__nodes", node_counts(&ir));
-	assert_json_snapshot!("jsx_counter_parse__exports", &ir.exports);
 }
 
 #[test]

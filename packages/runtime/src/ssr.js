@@ -46,10 +46,6 @@ export function h(tag, attrs, children) {
 	return { tag, attrs: attrs || {}, children: children || [] };
 }
 
-export function text(value) {
-	return escapeHtml(String(value));
-}
-
 export async function* renderComponent(fn, props, signal) {
 	yield "<!--f:c-->";
 	const result = fn(props || {});

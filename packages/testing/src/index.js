@@ -6,16 +6,18 @@
 //   screen.getByRole('button')   // -> first element with role="button"
 
 import {
-	signal,
-	derived,
-	effect,
+	$signal,
+	$derived,
+	$effect,
 	h,
 	$if,
 	$each,
+	$await,
+	$head,
 	renderComponent,
 } from "@flare/runtime/test";
 
-export { signal, derived, effect, h, $if, $each };
+export { $signal, $derived, $effect, h, $if, $each, $await, $head };
 
 let screenRoot = null;
 
