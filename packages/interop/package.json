@@ -1,0 +1,25 @@
+{
+	"name": "@flare/interop",
+	"version": "0.1.0",
+	"type": "module",
+	"main": "./src/index.js",
+	"exports": {
+		".": "./src/index.js",
+		"./package.json": "./package.json"
+	},
+	"dependencies": {
+		"@flare/runtime": "workspace:*"
+	},
+	"peerDependencies": {
+		"react": "^19.2.7",
+		"solid-js": "^1.9.14"
+	},
+	"peerDependenciesMeta": {
+		"react": {
+			"optional": true
+		},
+		"solid-js": {
+			"optional": true
+		}
+	}
+}

@@ -9,7 +9,13 @@ export async function initCompiler() {
 	}
 }
 
-export function compile(sourceType, path, content, target = "client", routeParams = []) {
+export function compile(
+	sourceType,
+	path,
+	content,
+	target = "client",
+	routeParams = [],
+) {
 	if (!initialized) {
 		throw new Error(
 			"Flare WASM compiler not initialized. Call initCompiler() first.",

@@ -1,8 +1,28 @@
 const builtins = [
-	{ marker: "d", test: (v) => v instanceof Date, flatten: (v) => v.toISOString(), unflatten: (v) => new Date(v) },
-	{ marker: "m", test: (v) => v instanceof Map, flatten: (v) => [...v], unflatten: (v) => new Map(v) },
-	{ marker: "s", test: (v) => v instanceof Set, flatten: (v) => [...v], unflatten: (v) => new Set(v) },
-	{ marker: "r", test: (v) => v instanceof RegExp, flatten: (v) => ({ s: v.source, f: v.flags }), unflatten: (v) => new RegExp(v.s, v.f) },
+	{
+		marker: "d",
+		test: (v) => v instanceof Date,
+		flatten: (v) => v.toISOString(),
+		unflatten: (v) => new Date(v),
+	},
+	{
+		marker: "m",
+		test: (v) => v instanceof Map,
+		flatten: (v) => [...v],
+		unflatten: (v) => new Map(v),
+	},
+	{
+		marker: "s",
+		test: (v) => v instanceof Set,
+		flatten: (v) => [...v],
+		unflatten: (v) => new Set(v),
+	},
+	{
+		marker: "r",
+		test: (v) => v instanceof RegExp,
+		flatten: (v) => ({ s: v.source, f: v.flags }),
+		unflatten: (v) => new RegExp(v.s, v.f),
+	},
 	{
 		marker: "e",
 		test: (v) => v instanceof Error,
@@ -13,10 +33,34 @@ const builtins = [
 			return e;
 		},
 	},
-	{ marker: "b", test: (v) => typeof v === "bigint", flatten: (v) => v.toString(), unflatten: (v) => BigInt(v) },
-	{ marker: "U", test: (v) => v instanceof URL, flatten: (v) => v.href, unflatten: (v) => new URL(v) },
-	{ marker: "Q", test: (v) => v instanceof URLSearchParams, flatten: (v) => [...v], unflatten: (v) => new URLSearchParams(v) },
-	{ marker: "H", test: (v) => v instanceof Headers, flatten: (v) => [...v.entries()], unflatten: (v) => { const h = new Headers(); for (const [k, val] of v) h.set(k, val); return h; } },
+	{
+		marker: "b",
+		test: (v) => typeof v === "bigint",
+		flatten: (v) => v.toString(),
+		unflatten: (v) => BigInt(v),
+	},
+	{
+		marker: "U",
+		test: (v) => v instanceof URL,
+		flatten: (v) => v.href,
+		unflatten: (v) => new URL(v),
+	},
+	{
+		marker: "Q",
+		test: (v) => v instanceof URLSearchParams,
+		flatten: (v) => [...v],
+		unflatten: (v) => new URLSearchParams(v),
+	},
+	{
+		marker: "H",
+		test: (v) => v instanceof Headers,
+		flatten: (v) => [...v.entries()],
+		unflatten: (v) => {
+			const h = new Headers();
+			for (const [k, val] of v) h.set(k, val);
+			return h;
+		},
+	},
 ];
 
 function getHandlers(opts = {}) {
@@ -57,19 +101,28 @@ export function flatten(value, opts = {}) {
 				return { $: handler.marker, v: walk(inner) };
 			}
 
-			if (v instanceof Promise || (v !== null && typeof v.then === "function")) return { $: "u" };
-			if (typeof Blob !== "undefined" && v instanceof Blob) return { $: "B", v: { t: v.type, s: v.size } };
-			if (typeof File !== "undefined" && v instanceof File) return { $: "F", v: { n: v.name, t: v.type, s: v.size } };
+			if (v instanceof Promise || (v !== null && typeof v.then === "function"))
+				return { $: "u" };
+			if (typeof Blob !== "undefined" && v instanceof Blob)
+				return { $: "B", v: { t: v.type, s: v.size } };
+			if (typeof File !== "undefined" && v instanceof File)
+				return { $: "F", v: { n: v.name, t: v.type, s: v.size } };
 			if (v instanceof FormData) {
 				const entries = [];
-				for (const [k, val] of v.entries()) entries.push([k, typeof val === "string" ? val : `[File: ${val.name}]`]);
+				for (const [k, val] of v.entries())
+					entries.push([
+						k,
+						typeof val === "string" ? val : `[File: ${val.name}]`,
+					]);
 				return { $: "D", v: entries };
 			}
-			if (v instanceof ReadableStream || (typeof v.getReader === "function")) return { $: "u" };
+			if (v instanceof ReadableStream || typeof v.getReader === "function")
+				return { $: "u" };
 
 			if (Array.isArray(v)) {
 				const arr = new Array(v.length);
-				for (let i = 0; i < v.length; i++) arr[i] = i in v ? walk(v[i]) : undefined;
+				for (let i = 0; i < v.length; i++)
+					arr[i] = i in v ? walk(v[i]) : undefined;
 				return arr;
 			}
 
@@ -91,7 +144,13 @@ export function unflatten(value, opts = {}) {
 	const handlers = getHandlers(opts);
 
 	function hydrate(v) {
-		if (v === null || typeof v === "boolean" || typeof v === "number" || typeof v === "string") return v;
+		if (
+			v === null ||
+			typeof v === "boolean" ||
+			typeof v === "number" ||
+			typeof v === "string"
+		)
+			return v;
 		if (v === undefined) return v;
 
 		if (Array.isArray(v)) {
@@ -111,8 +170,10 @@ export function unflatten(value, opts = {}) {
 				return handler.unflatten(inner);
 			}
 
-			if (v.$ === "B" && typeof Blob !== "undefined") return new Blob([], { type: v.v?.t || "" });
-			if (v.$ === "F" && typeof File !== "undefined") return new File([], v.v?.n || "file", { type: v.v?.t || "" });
+			if (v.$ === "B" && typeof Blob !== "undefined")
+				return new Blob([], { type: v.v?.t || "" });
+			if (v.$ === "F" && typeof File !== "undefined")
+				return new File([], v.v?.n || "file", { type: v.v?.t || "" });
 			if (v.$ === "D" && typeof FormData !== "undefined") {
 				const fd = new FormData();
 				for (const [k, val] of v.v || []) fd.append(k, String(val));

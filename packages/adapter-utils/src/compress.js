@@ -2,7 +2,17 @@ import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync, brotliCompressSync } from "node:zlib";
 
-const COMPRESSIBLE = [".html", ".js", ".css", ".svg", ".json", ".xml", ".txt", ".ico", ".webmanifest"];
+const COMPRESSIBLE = [
+	".html",
+	".js",
+	".css",
+	".svg",
+	".json",
+	".xml",
+	".txt",
+	".ico",
+	".webmanifest",
+];
 
 function isCompressible(file) {
 	return COMPRESSIBLE.some((ext) => file.endsWith(ext));

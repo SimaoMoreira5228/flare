@@ -15,6 +15,8 @@ rayon = "1"
 sourcemap = "9.3.2"
 wasm-bindgen = "0.2.121"
 pulldown-cmark = "0.13.3"
+lightningcss = { version = "1.0.0-alpha.72", features = ["visitor"] }
+smallvec = "1"
 
 [dev-dependencies]
 insta = { version = "1", features = ["json", "yaml"] }

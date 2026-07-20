@@ -85,6 +85,7 @@ fn format_prop_value(p: &PropAssignment) -> String {
 		AttrValue::Static(val) => format!("{}: {:?}", p.name, val),
 		AttrValue::Dynamic { expression, .. } => format!("{}: () => ({})", p.name, expression),
 		AttrValue::Event { event, handler, .. } => format!("on{}: {}", crate::util::capitalize(event), handler),
+		AttrValue::Spread(expr) => format!("...({})", expr),
 	}
 }
 

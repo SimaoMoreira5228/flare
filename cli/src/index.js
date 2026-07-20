@@ -29,6 +29,7 @@ Usage:
     --tailwind           Add Tailwind CSS v4 support
     --adapter=node       Use Node.js adapter (default)
     --adapter=cloudflare Use Cloudflare Workers adapter
+    --adapter=deno       Use Deno adapter
     --adapter=static     Generate static site
       `);
 	}
@@ -46,15 +47,39 @@ async function dev() {
 
 async function build() {
 	const { build } = await import("vite");
-	const flarePlugin = await import("@flare/vite-plugin").then((m) => m.default());
+	const flarePlugin = await import("@flare/vite-plugin").then((m) =>
+		m.default(),
+	);
+	const manifestPlugin = await import("@flare/vite-plugin/server-manifest")
+		.then((m) => m.default())
+		.catch(() => null);
 
+	console.log("[flare] Building client...");
 	await build({
 		root: process.cwd(),
 		build: { outDir: "dist/client" },
 		plugins: [flarePlugin],
 	});
 
-	console.log("Flare build complete: dist/client");
+	if (manifestPlugin) {
+		console.log("[flare] Building server (SSR)...");
+		const routesDir = join(process.cwd(), "src", "routes");
+		await build({
+			root: process.cwd(),
+			build: {
+				outDir: "dist/server",
+				ssr: true,
+				ssrEmitAssets: true,
+				rollupOptions: {
+					input: "virtual:flare-server-manifest",
+					preserveEntrySignatures: "allow-extension",
+				},
+			},
+			plugins: [flarePlugin, manifestPlugin(routesDir)],
+		});
+	}
+
+	console.log("[flare] Build complete: dist/client");
 }
 
 async function preview() {
@@ -109,15 +134,19 @@ async function createProject(args) {
 				dependencies: {
 					"@flare/runtime": "latest",
 					flare: "latest",
-				...(adapter === "cloudflare"
-					? { "@flare/adapter-cloudflare-workers": "latest" }
-					: adapter === "static"
-						? { "@flare/adapter-static": "latest" }
-						: adapter === "node"
-							? { "@flare/server": "latest" }
-							: { h3: "latest", "@flare/server": "latest" }),
+					...(adapter === "cloudflare"
+						? { "@flare/adapter-cloudflare-workers": "latest" }
+						: adapter === "static"
+							? { "@flare/adapter-static": "latest" }
+							: adapter === "node"
+								? { "@flare/server": "latest" }
+								: adapter === "deno"
+									? { "@flare/adapter-deno": "latest" }
+									: { h3: "latest", "@flare/server": "latest" }),
 					...(useTs ? { typescript: "^5.0" } : {}),
-					...(useTailwind ? { tailwindcss: "^4.0", "@tailwindcss/vite": "^4.0" } : {}),
+					...(useTailwind
+						? { tailwindcss: "^4.0", "@tailwindcss/vite": "^4.0" }
+						: {}),
 				},
 			},
 			null,
@@ -160,8 +189,11 @@ bucket = "./dist/client"
 
 	if (adapter === "static") {
 		const outDir = join(dir, "dist", "client");
-		writeFileSync(join(dir, "static.config.js"), `export default { outDir: ${JSON.stringify(outDir)} };
-`);
+		writeFileSync(
+			join(dir, "static.config.js"),
+			`export default { outDir: ${JSON.stringify(outDir)} };
+`,
+		);
 	}
 
 	if (adapter === "node") {
@@ -181,6 +213,17 @@ const server = await createServer({
 console.log('Server running on http://localhost:' + server.port)
 `.trimStart(),
 		);
+	} else if (adapter === "deno") {
+		writeFileSync(
+			join(dir, "server.js"),
+			`
+import denoAdapter from '@flare/adapter-deno'
+
+const adapter = denoAdapter({ port: parseInt(Deno.env.get('PORT') || '8000', 10) })
+const handler = await adapter.createHandler({ manifest: [] })
+handler.start()
+`.trimStart(),
+		);
 	} else if (adapter !== "cloudflare" && adapter !== "static") {
 		writeFileSync(
 			join(dir, "server.js"),
@@ -196,7 +239,7 @@ await createH3Server({ port })
 	if (useTs) {
 		writeFileSync(
 			join(dir, "tsconfig.json"),
-			JSON.stringify(
+			`${JSON.stringify(
 				{
 					compilerOptions: {
 						target: "ESNext",
@@ -214,7 +257,7 @@ await createH3Server({ port })
 				},
 				null,
 				2,
-			) + "\n",
+			)}\n`,
 		);
 	}
 

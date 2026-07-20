@@ -17,7 +17,7 @@ impl From<(usize, usize)> for Span {
 	}
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ComponentIR {
 	pub source: String,
 	pub root: Vec<IRNode>,
@@ -30,7 +30,7 @@ pub struct ComponentIR {
 	pub styles: Vec<ScopedStyle>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SignalDecl {
 	pub id: NodeId,
 	pub name: String,
@@ -92,6 +92,7 @@ pub struct ElementNode {
 	pub id: NodeId,
 	pub tag: String,
 	pub attrs: Vec<Attribute>,
+	pub spreads: Vec<String>,
 	pub children: Vec<IRNode>,
 	pub is_static: bool,
 	pub span: Span,
@@ -206,6 +207,7 @@ pub enum AttrValue {
 		event: String,
 		handler: String,
 	},
+	Spread(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

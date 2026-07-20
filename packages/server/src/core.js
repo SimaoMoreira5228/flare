@@ -3,6 +3,7 @@ import { setHeadContext, getHeadContext } from "@flare/runtime/head";
 import { renderComponent } from "@flare/runtime";
 import { renderPage, htmlDocument } from "./render.js";
 import { handleRemote } from "./remote.js";
+import { remapStack } from "./sourcemap.js";
 
 export class FlareError extends Error {
 	constructor(status, message) {
@@ -31,7 +32,9 @@ export class FlareServer {
 				reRender: async (renderPath) => {
 					const matches = await this.router.resolve(renderPath);
 					if (!matches) return null;
-					const response = await this.renderMatches(matches, renderPath, { partial: true });
+					const response = await this.renderMatches(matches, renderPath, {
+						partial: true,
+					});
 					return response ? await response.text() : null;
 				},
 			});
@@ -44,7 +47,9 @@ export class FlareServer {
 			return await this.renderMatches(matches, pathname, { partial });
 		}
 
-		return await this.renderError(new FlareError(404, "Not Found"), pathname, { partial });
+		return await this.renderError(new FlareError(404, "Not Found"), pathname, {
+			partial,
+		});
 	}
 
 	async renderMatches(matches, pathname, opts = {}) {
@@ -67,11 +72,18 @@ export class FlareServer {
 		const status = err instanceof FlareError ? err.status : 500;
 		setHeadContext({ title: null, meta: [], links: [] });
 
+		const dev = process.env.NODE_ENV !== "production";
+		const errorInfo = {
+			message: err.message,
+			status,
+			...(dev ? { stack: remapStack(err.stack, process.cwd()) } : {}),
+		};
+
 		try {
 			const ErrorComp = await this.router.resolveError(pathname);
 			if (ErrorComp) {
 				const tree = ErrorComp({
-					error: { message: err.message, status },
+					error: errorInfo,
 					children: null,
 				});
 				return this.emitHtml(tree, { ...opts, status });
@@ -80,7 +92,11 @@ export class FlareServer {
 			// Error page itself threw — fall through to plain text
 		}
 
-		return new Response(err.message || "Internal Server Error", { status });
+		const body =
+			dev && err.stack
+				? `${err.message}\n\n${remapStack(err.stack, process.cwd())}`
+				: err.message || "Internal Server Error";
+		return new Response(body, { status });
 	}
 
 	emitHtml(tree, opts = {}) {

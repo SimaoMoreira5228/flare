@@ -33,7 +33,15 @@ impl Parser<'_> {
 				}
 				Some('{') => {
 					self.advance();
-					if self.peek() == Some('.') && self.peek_nth(1) == Some('.') && self.peek_nth(2) == Some('.') {
+					if self.peek() == Some('/') && self.peek_nth(1) == Some('*') {
+						while self.pos + 1 < self.chars.len() {
+							if self.chars[self.pos] == '*' && self.chars[self.pos + 1] == '/' {
+								self.pos += 2;
+								break;
+							}
+							self.pos += 1;
+						}
+					} else if self.peek() == Some('.') && self.peek_nth(1) == Some('.') && self.peek_nth(2) == Some('.') {
 						self.advance();
 						self.advance();
 						self.advance();

@@ -3,7 +3,10 @@ function segmentize(path) {
 }
 
 function isCatchAll(segment) {
-	return segment.endsWith("*");
+	return (
+		segment.endsWith("*") ||
+		(segment.startsWith("[...") && segment.endsWith("]"))
+	);
 }
 
 function matchRoute(route, pathname) {
@@ -29,7 +32,12 @@ function matchRoute(route, pathname) {
 	const params = {};
 	for (let i = 0; i < routeSegs.length; i++) {
 		if (isCatchAll(routeSegs[i])) {
-			const name = routeSegs[i].slice(1, -1);
+			const seg = routeSegs[i];
+			const name = seg.startsWith("[...")
+				? seg.slice(4, -1)
+				: seg.endsWith("*")
+					? seg.slice(0, -1)
+					: seg.slice(1, -1);
 			params[name] = pathSegs.slice(i).join("/");
 			return params;
 		}
@@ -107,7 +115,11 @@ export class Router {
 		const parts = pathname.split("/").filter(Boolean);
 		for (let i = parts.length; i >= 0; i--) {
 			const prefix = `/${parts.slice(0, i).join("/")}`;
-			const match = this.errorRoutes.find((r) => r.path === prefix.replace(/\/$/, "") || (prefix === "/" && r.path === "/"));
+			const match = this.errorRoutes.find(
+				(r) =>
+					r.path === prefix.replace(/\/$/, "") ||
+					(prefix === "/" && r.path === "/"),
+			);
 			if (match) {
 				const compMod = await match.loadComponent();
 				return compMod.default || compMod.Component;

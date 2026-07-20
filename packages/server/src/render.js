@@ -1,4 +1,6 @@
 import { renderComponent } from "@flare/runtime";
+import { setHeadContext, getHeadContext } from "@flare/runtime/head";
+import { remapStack } from "./sourcemap.js";
 export { setHeadContext, getHeadContext } from "@flare/runtime/head";
 
 function escapeHtml(str) {
@@ -78,7 +80,10 @@ export function renderPage(Component, props = {}, opts = {}) {
 						),
 					);
 				} else {
-					const errHtml = `<div data-flare-error>${escapeHtml(err.message)}</div>`;
+					const stack = remapStack(err.stack, process.cwd());
+					const msg = escapeHtml(err.message);
+					const trace = stack ? `\n<pre>${escapeHtml(stack)}</pre>` : "";
+					const errHtml = `<div data-flare-error>${msg}${trace}</div>`;
 					controller.enqueue(new TextEncoder().encode(errHtml));
 				}
 			} finally {
@@ -127,14 +132,23 @@ export function htmlDocument(bodyStream, opts = {}) {
 	const transitionInline = viewTransition
 		? `<script${n}>
 if (document.startViewTransition) {
-	var orig = history.pushState;
+	var origPushState = history.pushState;
+	var origReplaceState = history.replaceState;
 	history.pushState = function() {
-		if (document.startViewTransition) {
-			document.startViewTransition(function() { return orig.apply(history, arguments); });
-		} else {
-			orig.apply(history, arguments);
-		}
+		var result = origPushState.apply(this, arguments);
+		document.startViewTransition(function() {});
+		return result;
 	};
+	history.replaceState = function() {
+		var result = origReplaceState.apply(this, arguments);
+		document.startViewTransition(function() {});
+		return result;
+	};
+	document.addEventListener("flare:navigate", function(e) {
+		if (e.detail?.viewTransition !== false) {
+			document.startViewTransition(function() {});
+		}
+	});
 }
 </script>`
 		: "";

@@ -259,6 +259,29 @@ export function $each(parent, iterable, keyFn, mapFn, anchor) {
 	});
 }
 
+export function spread(el, props) {
+	if (props == null || typeof props !== "object") return;
+	for (const key of Object.keys(props)) {
+		const val = props[key];
+		if (val != null && typeof val !== "boolean") {
+			el.setAttribute(key, String(val));
+		} else if (typeof val === "boolean") {
+			if (val) el.setAttribute(key, "");
+			else el.removeAttribute(key);
+		} else {
+			el.removeAttribute(key);
+		}
+	}
+}
+
+export function viewTransition(fn) {
+	if (typeof document !== "undefined" && document.startViewTransition) {
+		const t = document.startViewTransition(() => fn());
+		return t.finished;
+	}
+	return Promise.resolve(fn());
+}
+
 export function mount(Component, target) {
 	const parent =
 		typeof target === "string" ? document.querySelector(target) : target;

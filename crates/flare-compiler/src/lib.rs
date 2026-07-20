@@ -91,7 +91,13 @@ impl Compiler {
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
-pub fn compile_wasm(source_type: &str, path: &str, content: &str, target: &str, route_params: &str) -> core::result::Result<String, String> {
+pub fn compile_wasm(
+	source_type: &str,
+	path: &str,
+	content: &str,
+	target: &str,
+	route_params: &str,
+) -> core::result::Result<String, String> {
 	let build_target = match target {
 		"server" => BuildTarget::Server,
 		_ => BuildTarget::Client,

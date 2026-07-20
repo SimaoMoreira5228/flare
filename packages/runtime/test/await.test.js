@@ -45,7 +45,10 @@ describe("$await", () => {
 
 describe("$await.all", () => {
 	it("returns an array of signal getters", () => {
-		const signals = $await.all(() => Promise.resolve(1), () => Promise.resolve(2));
+		const signals = $await.all(
+			() => Promise.resolve(1),
+			() => Promise.resolve(2),
+		);
 		expect(Array.isArray(signals)).toBe(true);
 		expect(signals.length).toBe(2);
 		for (const s of signals) {
@@ -54,14 +57,20 @@ describe("$await.all", () => {
 	});
 
 	it("resolves all promises with Results", async () => {
-		const signals = $await.all(() => Promise.resolve(1), () => Promise.resolve(2));
+		const signals = $await.all(
+			() => Promise.resolve(1),
+			() => Promise.resolve(2),
+		);
 		await tick();
 		expect(signals[0]().value).toBe(1);
 		expect(signals[1]().value).toBe(2);
 	});
 
 	it("all reject if one promise rejects", async () => {
-		const signals = $await.all(() => Promise.resolve(1), () => Promise.reject(new Error("fail")));
+		const signals = $await.all(
+			() => Promise.resolve(1),
+			() => Promise.reject(new Error("fail")),
+		);
 		await tick();
 		expect(signals[0]().isError).toBe(true);
 		expect(signals[1]().isError).toBe(true);

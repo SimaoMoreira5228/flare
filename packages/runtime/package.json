@@ -6,6 +6,7 @@
 	"exports": {
 		".": "./src/index.js",
 		"./server": "./src/ssr.js",
+		"./serialize": "./src/serialize.js",
 		"./signals": "./src/signals.js",
 		"./hydrate": "./src/hydrate.js",
 		"./deferred": "./src/deferred.js",

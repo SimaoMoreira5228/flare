@@ -1,8 +1,15 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { FlareServer } from "@flare/server";
-import { writeHtmlRedirect, writeRedirectsFile } from "@flare/adapter-utils/redirects";
-import { normalizePath, routeToFile, needsRedirect } from "@flare/adapter-utils/trailing-slash";
+import {
+	writeHtmlRedirect,
+	writeRedirectsFile,
+} from "@flare/adapter-utils/redirects";
+import {
+	normalizePath,
+	routeToFile,
+	needsRedirect,
+} from "@flare/adapter-utils/trailing-slash";
 import { compressDir } from "@flare/adapter-utils/compress";
 import { writeFallbackPage } from "@flare/adapter-utils/fallback";
 
@@ -52,7 +59,9 @@ export default function staticAdapter(opts = {}) {
 			}
 
 			const server = new FlareServer(manifest);
-			const pageRoutes = manifest.filter((r) => r.kind === "page" || r.kind === "layout");
+			const pageRoutes = manifest.filter(
+				(r) => r.kind === "page" || r.kind === "layout",
+			);
 			const paths = [];
 
 			for (const route of pageRoutes) {
@@ -78,11 +87,17 @@ export default function staticAdapter(opts = {}) {
 							}
 						} else {
 							console.warn(
-								`[flare] Skipping dynamic route ${route.path}: export const paths = async () => [{ params: { ${extractParamNames(route.path).map((n) => `${n}: "..."`).join(", ")} } }]`,
+								`[flare] Skipping dynamic route ${route.path}: export const paths = async () => [{ params: { ${extractParamNames(
+									route.path,
+								)
+									.map((n) => `${n}: "..."`)
+									.join(", ")} } }]`,
 							);
 						}
 					} catch (e) {
-						console.warn(`[flare] Error processing ${route.path}: ${e.message}`);
+						console.warn(
+							`[flare] Error processing ${route.path}: ${e.message}`,
+						);
 					}
 				}
 			}
@@ -93,7 +108,9 @@ export default function staticAdapter(opts = {}) {
 				return;
 			}
 
-			console.log(`[flare] Prerendering ${uniquePaths.length} routes (trailingSlash: ${trailingSlash})...`);
+			console.log(
+				`[flare] Prerendering ${uniquePaths.length} routes (trailingSlash: ${trailingSlash})...`,
+			);
 
 			const redirectList = [];
 			let completed = 0;
@@ -112,7 +129,9 @@ export default function staticAdapter(opts = {}) {
 						await prerenderRoute(server, normalized, outDir);
 						completed++;
 						const pct = ((completed / uniquePaths.length) * 100).toFixed(0);
-						process.stdout.write(`\r[flare]  ${completed}/${uniquePaths.length} (${pct}%) — ${normalized}  `);
+						process.stdout.write(
+							`\r[flare]  ${completed}/${uniquePaths.length} (${pct}%) — ${normalized}  `,
+						);
 					}),
 				);
 			}
@@ -123,7 +142,9 @@ export default function staticAdapter(opts = {}) {
 			}
 
 			try {
-				const errorReq = new Request("http://localhost/this-path-does-not-exist");
+				const errorReq = new Request(
+					"http://localhost/this-path-does-not-exist",
+				);
 				const errorRes = await server.handle(errorReq);
 				if (errorRes.status === 404) {
 					const errorHtml = await errorRes.text();
@@ -137,9 +158,13 @@ export default function staticAdapter(opts = {}) {
 				try {
 					const fb = typeof fallback === "string" ? fallback : "/";
 					await writeFallbackPage(server, fb, outDir);
-					console.log(`\n[flare] Fallback page: ${fb} → ${join(outDir, "index.html")}`);
+					console.log(
+						`\n[flare] Fallback page: ${fb} → ${join(outDir, "index.html")}`,
+					);
 				} catch (_e) {
-					console.warn(`\n[flare] Failed to render fallback page: ${_e.message}`);
+					console.warn(
+						`\n[flare] Failed to render fallback page: ${_e.message}`,
+					);
 				}
 			}
 

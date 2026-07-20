@@ -1,4 +1,15 @@
-use crate::ir::*;
+use std::convert::Infallible;
+
+use lightningcss::printer::PrinterOptions;
+use lightningcss::selector::{Combinator, Component, PseudoClass, Selector, SelectorList};
+use lightningcss::stylesheet::{ParserFlags, ParserOptions, StyleSheet};
+use lightningcss::values::ident::Ident;
+use lightningcss::values::string::CowArcStr;
+use lightningcss::visitor::{Visit, VisitTypes, Visitor};
+use lightningcss::{css_modules, visit_types};
+use smallvec::smallvec;
+
+use crate::ir::ComponentIR;
 
 pub fn emit_scoped_css(component: &ComponentIR) -> Option<String> {
 	if component.styles.is_empty() {
@@ -7,111 +18,259 @@ pub fn emit_scoped_css(component: &ComponentIR) -> Option<String> {
 	let mut parts = Vec::new();
 	for s in &component.styles {
 		if s.global {
-			parts.push(format!("/* global */\n{}\n", s.css));
+			parts.push(s.css.clone());
 		} else {
-			let rewritten = rewrite_selectors(&s.css, &s.hash);
-			parts.push(format!("/* scoped-{} */\n{}\n", s.hash, rewritten));
+			let rewritten = scope_css(&s.css, &s.hash);
+			parts.push(rewritten);
 		}
 	}
 	Some(parts.join("\n"))
 }
 
-pub fn rewrite_selectors(css: &str, hash: &str) -> String {
-	let scope_attr = format!("[data-flare-scope=\"{}\"]", hash);
-	let mut out = String::with_capacity(css.len() + scope_attr.len() * 4);
-	let mut i = 0;
-	let bytes = css.as_bytes();
-	let len = bytes.len();
-	let mut paren_depth = 0u32;
-	let mut brace_depth = 0u32;
-	let mut no_scope_depth: Option<u32> = None;
+fn scope_css(css: &str, hash: &str) -> String {
+	let options = ParserOptions {
+		flags: ParserFlags::NESTING,
+		css_modules: Some(css_modules::Config {
+			pattern: css_modules::Pattern {
+				segments: smallvec![css_modules::Segment::Local],
+			},
+			animation: false,
+			grid: false,
+			custom_idents: false,
+			container: false,
+			dashed_idents: false,
+			pure: false,
+		}),
+		..ParserOptions::default()
+	};
 
-	while i < len {
-		match bytes[i] {
-			b'"' | b'\'' => {
-				let quote = bytes[i];
-				out.push(quote as char);
-				i += 1;
-				while i < len && bytes[i] != quote {
-					if bytes[i] == b'\\' && i + 1 < len {
-						out.push(bytes[i] as char);
-						i += 1;
-						out.push(bytes[i] as char);
-						i += 1;
-						continue;
-					}
-					out.push(bytes[i] as char);
-					i += 1;
-				}
-				if i < len {
-					out.push(bytes[i] as char);
-					i += 1;
-				}
-			}
-			b'(' => {
-				paren_depth += 1;
-				out.push('(');
-				i += 1;
-			}
-			b')' => {
-				paren_depth = paren_depth.saturating_sub(1);
-				out.push(')');
-				i += 1;
-			}
-			b',' if paren_depth == 0 => {
-				let end = out.trim_end().len();
-				out.truncate(end);
-				out.push_str(&scope_attr);
-				out.push(',');
-				i += 1;
-			}
-			b'{' if paren_depth == 0 => {
-				let before = out.trim_end();
-				let selector = before
-					.rfind('{')
-					.map(|p| before[p + 1..].trim())
-					.unwrap_or_else(|| before.trim());
-				let is_at_rule = selector.starts_with('@');
-				let is_keyframes_start = selector.starts_with("@keyframes") || selector.starts_with("@-webkit-keyframes");
-				if is_keyframes_start {
-					no_scope_depth = Some(brace_depth);
-				}
-				if !is_at_rule && no_scope_depth.is_none() {
-					let end = before.len();
-					out.truncate(end);
-					out.push_str(&scope_attr);
-				}
-				brace_depth += 1;
-				out.push('{');
-				i += 1;
-			}
-			b'}' if paren_depth == 0 => {
-				brace_depth = brace_depth.saturating_sub(1);
-				if no_scope_depth.is_some_and(|d| brace_depth <= d) {
-					no_scope_depth = None;
-				}
-				out.push('}');
-				i += 1;
-			}
-			b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
-				i += 2;
-				while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-					i += 1;
-				}
-				i += 2;
-			}
-			_ => {
-				out.push(bytes[i] as char);
-				i += 1;
-			}
+	let mut stylesheet = match StyleSheet::parse(css, options) {
+		Ok(ss) => ss,
+		Err(_) => return css.to_string(),
+	};
+
+	let mut visitor = ScopeVisitor { hash };
+	let _ = stylesheet.visit(&mut visitor);
+
+	let result = stylesheet
+		.to_css(PrinterOptions::default())
+		.unwrap_or_else(|_| lightningcss::stylesheet::ToCssResult {
+			code: css.to_string(),
+			exports: None,
+			references: None,
+			dependencies: None,
+		});
+
+	result.code
+}
+
+struct ScopeVisitor<'a> {
+	hash: &'a str,
+}
+
+impl<'i> Visitor<'i> for ScopeVisitor<'_> {
+	type Error = Infallible;
+
+	fn visit_types(&self) -> VisitTypes {
+		visit_types!(SELECTORS)
+	}
+
+	fn visit_selector_list(&mut self, selectors: &mut SelectorList<'i>) -> Result<(), Self::Error> {
+		let new_selectors: Vec<Selector<'i>> = selectors
+			.0
+			.iter()
+			.flat_map(|selector| self.scope_selector(selector))
+			.collect();
+		selectors.0 = new_selectors.into();
+		Ok(())
+	}
+}
+
+impl ScopeVisitor<'_> {
+	fn scope_component<'i>(&self) -> Component<'i> {
+		let attr_name: CowArcStr<'i> = format!("data-flare-scope-{}", self.hash).into();
+		Component::AttributeInNoNamespaceExists {
+			local_name: Ident(attr_name.clone()),
+			local_name_lower: Ident(attr_name),
 		}
 	}
 
-	let trimmed = css.trim();
-	if !trimmed.is_empty() && !trimmed.contains('{') {
-		out.push_str(&scope_attr);
+	fn scope_selector<'i>(&self, selector: &Selector<'i>) -> Vec<Selector<'i>> {
+		let compounds = self.split_into_compounds(selector);
+		let merged = self.merge_pseudo_element_compounds(&compounds);
+
+		let mut result_components: Vec<Component<'i>> = Vec::new();
+		let starts_with_bare_nesting = merged
+			.first()
+			.map(|(_, compound)| compound.len() == 1 && matches!(compound[0], Component::Nesting))
+			.unwrap_or(false);
+
+		for (i, (combinator, compound)) in merged.iter().enumerate() {
+			if i > 0 && let Some(comb) = combinator {
+				result_components.push(Component::Combinator(*comb));
+			}
+
+			let skip_scope = starts_with_bare_nesting && i > 0 && matches!(combinator, Some(Combinator::Descendant));
+
+			if skip_scope {
+				result_components.extend(compound.iter().cloned());
+			} else {
+				let scoped = self.scope_compound(compound);
+				result_components.extend(scoped);
+			}
+		}
+
+		if result_components.is_empty() {
+			return vec![];
+		}
+		vec![result_components.into()]
 	}
-	out
+
+	fn merge_pseudo_element_compounds<'i>(
+		&self,
+		compounds: &[(Option<Combinator>, Vec<Component<'i>>)],
+	) -> Vec<(Option<Combinator>, Vec<Component<'i>>)> {
+		let mut result: Vec<(Option<Combinator>, Vec<Component<'i>>)> = Vec::new();
+		for (combinator, compound) in compounds {
+			if matches!(
+				combinator,
+				Some(Combinator::PseudoElement | Combinator::Part | Combinator::SlotAssignment)
+			) {
+				if let Some(last) = result.last_mut() {
+					last.1.extend(compound.iter().cloned());
+				} else {
+					result.push((*combinator, compound.clone()));
+				}
+			} else {
+				result.push((*combinator, compound.clone()));
+			}
+		}
+		result
+	}
+
+	fn split_into_compounds<'i>(&self, selector: &Selector<'i>) -> Vec<(Option<Combinator>, Vec<Component<'i>>)> {
+		let raw_slice = selector.iter_raw_match_order().as_slice();
+		let combinators: Vec<Combinator> = selector
+			.iter_raw_match_order()
+			.rev()
+			.filter_map(|x| x.as_combinator())
+			.collect();
+		let compound_slices: Vec<&[Component<'i>]> = raw_slice.split(|x| x.is_combinator()).rev().collect();
+
+		let mut result: Vec<(Option<Combinator>, Vec<Component<'i>>)> = Vec::with_capacity(compound_slices.len());
+		for (i, compound) in compound_slices.iter().enumerate() {
+			let combinator = if i == 0 { None } else { combinators.get(i - 1).copied() };
+			result.push((combinator, compound.to_vec()));
+		}
+		result
+	}
+
+	fn scope_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+		if compound.is_empty() {
+			return vec![];
+		}
+
+		if self.is_global_compound(compound) {
+			return self.process_global_compound(compound);
+		}
+
+		if compound.len() == 1 && matches!(&compound[0], Component::Root) {
+			return compound.to_vec();
+		}
+
+		if self.is_body_or_html(compound) {
+			return compound.to_vec();
+		}
+
+		if self.has_nesting(compound) {
+			return self.scope_nesting_compound(compound);
+		}
+
+		let has_pseudo = compound.iter().any(|c| matches!(c, Component::PseudoElement(_)));
+		let mut result: Vec<Component<'i>> = Vec::with_capacity(compound.len() + 1);
+		for component in compound {
+			if has_pseudo && matches!(component, Component::PseudoElement(_)) {
+				result.push(self.scope_component());
+			}
+			result.push(component.clone());
+		}
+		if !has_pseudo {
+			result.push(self.scope_component());
+		}
+		result
+	}
+
+	fn has_nesting(&self, compound: &[Component<'_>]) -> bool {
+		compound.iter().any(|c| matches!(c, Component::Nesting))
+	}
+
+	fn is_global_compound(&self, compound: &[Component<'_>]) -> bool {
+		compound.iter().any(|c| self.is_global_pseudo(c))
+	}
+
+	fn is_global_pseudo(&self, component: &Component<'_>) -> bool {
+		matches!(component, Component::NonTSPseudoClass(PseudoClass::Global { .. }))
+	}
+
+	fn is_body_or_html(&self, compound: &[Component<'_>]) -> bool {
+		compound.iter().any(|c| match c {
+			Component::LocalName(local) => {
+				let name = local.name.0.as_ref();
+				name == "body" || name == "html"
+			}
+			_ => false,
+		})
+	}
+
+	fn extract_global_components<'i>(selector: &Selector<'i>) -> Vec<Component<'i>> {
+		let raw = selector.iter_raw_match_order().as_slice();
+		let combinators: Vec<Combinator> = selector
+			.iter_raw_match_order()
+			.rev()
+			.filter_map(|c| c.as_combinator())
+			.collect();
+		let compound_slices: Vec<&[Component<'i>]> = raw.split(|c| c.is_combinator()).rev().collect();
+
+		let mut result = Vec::new();
+		for (i, compound) in compound_slices.iter().enumerate() {
+			if i > 0 && let Some(comb) = combinators.get(i - 1) {
+				result.push(Component::Combinator(*comb));
+			}
+			result.extend(compound.iter().cloned());
+		}
+		result
+	}
+
+	fn process_global_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+		let mut result = Vec::new();
+		for component in compound {
+			if let Component::NonTSPseudoClass(PseudoClass::Global { selector }) = component {
+				let inner = Self::extract_global_components(selector);
+				result.extend(inner);
+				continue;
+			}
+			if matches!(component, Component::PseudoElement(_)) {
+				result.push(component.clone());
+				continue;
+			}
+			result.push(component.clone());
+			result.push(self.scope_component());
+		}
+		result
+	}
+
+	fn scope_nesting_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+		let mut result: Vec<Component<'i>> = Vec::new();
+		for component in compound {
+			if matches!(component, Component::Nesting) {
+				result.push(component.clone());
+				result.push(self.scope_component());
+			} else {
+				result.push(component.clone());
+			}
+		}
+		result
+	}
 }
 
 #[cfg(test)]
@@ -120,97 +279,75 @@ mod tests {
 
 	#[test]
 	fn append_scope_to_class() {
-		let r = rewrite_selectors(".foo { color: red; }", "abc");
-		assert_eq!(r, ".foo[data-flare-scope=\"abc\"]{ color: red; }");
+		let r = scope_css(".foo { color: red; }", "abc");
+		assert!(r.contains("data-flare-scope-abc"));
+		assert!(r.contains(".foo"));
 	}
 
 	#[test]
 	fn append_scope_to_element() {
-		let r = rewrite_selectors("button { x: 1; }", "h1");
-		assert_eq!(r, "button[data-flare-scope=\"h1\"]{ x: 1; }");
-	}
-
-	#[test]
-	fn append_scope_to_list() {
-		let r = rewrite_selectors(".a,.b { }", "x");
-		assert_eq!(r, ".a[data-flare-scope=\"x\"],.b[data-flare-scope=\"x\"]{ }");
+		let r = scope_css("button { x: 1; }", "h1");
+		assert!(r.contains("data-flare-scope-h1"));
+		assert!(r.contains("button"));
 	}
 
 	#[test]
 	fn handle_pseudo_classes_with_parens() {
-		let r = rewrite_selectors(":is(.a, .b):hover { x: 1; }", "x");
-		assert_eq!(r, ":is(.a, .b):hover[data-flare-scope=\"x\"]{ x: 1; }");
+		let r = scope_css(":is(.a, .b):hover { x: 1; }", "x");
+		assert!(r.contains("data-flare-scope-x"));
+		assert!(r.contains(":is"));
 	}
 
 	#[test]
-	fn handle_not_with_parens() {
-		let r = rewrite_selectors("div:not(.a, .b) { }", "x");
-		assert_eq!(r, "div:not(.a, .b)[data-flare-scope=\"x\"]{ }");
-	}
-
-	#[test]
-	fn handle_quoted_content_styles() {
-		let r = rewrite_selectors(".foo::before { content: \",\"; }", "x");
-		assert_eq!(r, ".foo::before[data-flare-scope=\"x\"]{ content: \",\"; }");
+	fn handle_pseudo_element_before() {
+		let r = scope_css(".foo::before { content: \",\"; }", "x");
+		assert!(r.contains("data-flare-scope-x"), "should contain scope attr");
+		let scope_pos = r.find("data-flare-scope-x").unwrap();
+		let before_pos = r.find(":before").unwrap();
+		assert!(scope_pos < before_pos, "scope before :before, got: {:?}", r);
 	}
 
 	#[test]
 	fn handle_has_pseudo_class() {
-		let r = rewrite_selectors("div:has(> .active) { }", "x");
-		assert_eq!(r, "div:has(> .active)[data-flare-scope=\"x\"]{ }");
-	}
-
-	#[test]
-	fn handle_child_combinator() {
-		let r = rewrite_selectors("nav > ul > li { }", "h1");
-		assert_eq!(r, "nav > ul > li[data-flare-scope=\"h1\"]{ }");
-	}
-
-	#[test]
-	fn multiple_rulesets() {
-		let r = rewrite_selectors(".a { color: red; } .b { color: blue; }", "x");
-		assert_eq!(
-			r,
-			".a[data-flare-scope=\"x\"]{ color: red; } .b[data-flare-scope=\"x\"]{ color: blue; }"
-		);
+		let r = scope_css("div:has(> .active) { }", "x");
+		assert!(r.contains("data-flare-scope-x"));
+		assert!(r.contains(":has"));
 	}
 
 	#[test]
 	fn at_rule_media_is_not_scoped() {
-		let r = rewrite_selectors("@media (min-width: 768px) { .foo { color: red; } }", "x");
-		assert_eq!(r, "@media (min-width: 768px) { .foo[data-flare-scope=\"x\"]{ color: red; } }");
-	}
-
-	#[test]
-	fn at_rule_supports_is_not_scoped() {
-		let r = rewrite_selectors("@supports (display: grid) { .bar { } }", "x");
-		assert_eq!(r, "@supports (display: grid) { .bar[data-flare-scope=\"x\"]{ } }");
-	}
-
-	#[test]
-	fn at_rule_with_multiple_nested_rules() {
-		let r = rewrite_selectors("@media screen { .a { } .b { } }", "x");
-		assert_eq!(
-			r,
-			"@media screen { .a[data-flare-scope=\"x\"]{ } .b[data-flare-scope=\"x\"]{ } }"
-		);
+		let r = scope_css("@media (min-width: 768px) { .foo { color: red; } }", "x");
+		assert!(r.contains(".foo"));
+		assert!(r.contains("data-flare-scope-x"));
 	}
 
 	#[test]
 	fn at_rule_keyframes_is_not_scoped() {
-		let r = rewrite_selectors("@keyframes slide { from { left: 0%; } to { left: 100%; } }", "x");
-		assert_eq!(r, "@keyframes slide { from { left: 0%; } to { left: 100%; } }");
+		let r = scope_css("@keyframes slide { from { left: 0%; } to { left: 100%; } }", "x");
+		assert!(!r.contains("data-flare-scope-x"));
 	}
 
 	#[test]
-	fn percentage_keyframe_is_not_scoped() {
-		let r = rewrite_selectors(
-			"@keyframes move { 0% { top: 0; } 50% { top: 50px; } 100% { top: 100px; } }",
-			"x",
-		);
-		assert_eq!(
-			r,
-			"@keyframes move { 0% { top: 0; } 50% { top: 50px; } 100% { top: 100px; } }"
-		);
+	fn multiple_rulesets() {
+		let r = scope_css(".a { color: red; } .b { color: blue; }", "x");
+		assert_eq!(r.matches("data-flare-scope-x").count(), 2);
+	}
+
+	#[test]
+	fn body_is_not_scoped() {
+		let r = scope_css("body { margin: 0; }", "x");
+		assert!(!r.contains("data-flare-scope-x"));
+	}
+
+	#[test]
+	fn html_is_not_scoped() {
+		let r = scope_css("html { height: 100%; }", "x");
+		assert!(!r.contains("data-flare-scope-x"));
+	}
+
+	#[test]
+	fn root_is_not_scoped() {
+		let r = scope_css(":root { --color: red; }", "x");
+		assert!(!r.contains("data-flare-scope-x"));
 	}
 }

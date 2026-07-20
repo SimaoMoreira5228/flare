@@ -9,5 +9,13 @@
 	},
 	"dependencies": {
 		"@flare/runtime": "workspace:*"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"test:watch": "vitest"
+	},
+	"devDependencies": {
+		"happy-dom": "^20.11.0",
+		"vitest": "^4.1.10"
 	}
 }

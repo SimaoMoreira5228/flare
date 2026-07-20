@@ -23,8 +23,6 @@ wasm-pack build \
 	--no-pack \
 	.
 
-rm -f "$OUT/.gitignore" "$OUT/package.json"
-
 echo "WASM build complete!"
 echo "Output files:"
 ls -la "$OUT"/*.wasm "$OUT"/*.js "$OUT"/*.ts 2>/dev/null

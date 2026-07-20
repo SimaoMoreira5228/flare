@@ -18,20 +18,22 @@
 			"recommended": true
 		}
 	},
-	"overrides": [{
-		"includes": ["packages/compiler-wasm/flare_compiler.js"],
-		"linter": {
-			"rules": {
-				"correctness": {
-					"noUnusedVariables": "off",
-					"noInnerDeclarations": "off"
-				},
-				"suspicious": {
-					"noAssignInExpressions": "off"
+	"overrides": [
+		{
+			"includes": ["packages/compiler-wasm/flare_compiler.js"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noUnusedVariables": "off",
+						"noInnerDeclarations": "off"
+					},
+					"suspicious": {
+						"noAssignInExpressions": "off"
+					}
 				}
 			}
 		}
-	}],
+	],
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "double"

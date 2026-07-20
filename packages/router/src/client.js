@@ -78,37 +78,46 @@ export function createClientRouter(manifest) {
 
 			const isPartial = res.headers.has("X-Flare-Title");
 
-			disposeAllIslands();
+			const updateDOM = async () => {
+				disposeAllIslands();
 
-			if (isPartial) {
-				const bodyStream = res.body;
-				if (bodyStream) {
-					const reader = bodyStream.getReader();
-					const decoder = new TextDecoder();
-					let html = "";
-					while (true) {
-						const { done, value } = await reader.read();
-						if (done) break;
-						html += decoder.decode(value, { stream: true });
+				if (isPartial) {
+					const bodyStream = res.body;
+					if (bodyStream) {
+						const reader = bodyStream.getReader();
+						const decoder = new TextDecoder();
+						let html = "";
+						while (true) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							html += decoder.decode(value, { stream: true });
+						}
+						app.innerHTML = html;
 					}
-					app.innerHTML = html;
+					applyHead(res.headers);
+				} else {
+					const html = await res.text();
+					const doc = new DOMParser().parseFromString(html, "text/html");
+					const src = doc.querySelector("#app");
+					if (!src) {
+						window.location.href = url;
+						return;
+					}
+					app.innerHTML = src.innerHTML;
+					extractHeadFromDoc(doc);
 				}
-				applyHead(res.headers);
-			} else {
-				const html = await res.text();
-				const doc = new DOMParser().parseFromString(html, "text/html");
-				const src = doc.querySelector("#app");
-				if (!src) {
-					window.location.href = url;
-					return;
-				}
-				app.innerHTML = src.innerHTML;
-				extractHeadFromDoc(doc);
-			}
 
-			runDeferredScripts(app);
-			rehydrateIslands();
-			router.prefetch(pathname);
+				runDeferredScripts(app);
+				rehydrateIslands();
+				router.prefetch(pathname);
+			};
+
+			if (document.startViewTransition) {
+				const t = document.startViewTransition(() => updateDOM());
+				await t.finished;
+			} else {
+				await updateDOM();
+			}
 		} catch {
 			window.location.href = url;
 		}

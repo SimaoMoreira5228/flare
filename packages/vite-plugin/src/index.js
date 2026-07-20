@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { generateManifest, getRouteParams } from "./manifest.js";
 import { findCompiler, createCompilerClient } from "./compiler.js";
 
@@ -114,6 +114,16 @@ export default function flarePlugin(opts = {}) {
 				const virtualId = `\0virtual:flare-style:${result.file_id}.css`;
 				STYLES.set(virtualId, result.css_code);
 				js = `import ${JSON.stringify(virtualId)};\n${js}`;
+			}
+
+			if (result.dts_code && config?.command === "build") {
+				const relPath = relative(config.root, id);
+				const dtsPath = relPath.replace(/\.(flare|jsx|tsx|md)$/, ".d.ts");
+				this.emitFile({
+					type: "asset",
+					fileName: dtsPath,
+					source: result.dts_code,
+				});
 			}
 
 			if (

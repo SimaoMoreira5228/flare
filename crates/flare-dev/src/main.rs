@@ -226,7 +226,12 @@ fn send_response(resp: serde_json::Value) {
 	let _ = stdout.flush();
 }
 
-fn compile_source(path: &str, source: &str, target: BuildTarget, route_params: &[String]) -> miette::Result<flare_compiler::codegen::CodegenOutput> {
+fn compile_source(
+	path: &str,
+	source: &str,
+	target: BuildTarget,
+	route_params: &[String],
+) -> miette::Result<flare_compiler::codegen::CodegenOutput> {
 	let source_file = if path.ends_with(".remote.ts") {
 		flare_compiler::parser::SourceFile::Remote {
 			path: path.to_string(),

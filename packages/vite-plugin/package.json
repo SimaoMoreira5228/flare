@@ -5,6 +5,7 @@
 	"main": "./src/index.js",
 	"exports": {
 		".": "./src/index.js",
+		"./server-manifest": "./src/server-manifest.js",
 		"./package.json": "./package.json"
 	},
 	"files": [

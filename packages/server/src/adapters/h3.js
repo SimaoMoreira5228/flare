@@ -15,7 +15,8 @@ export function fromH3(flareServer) {
 		}
 
 		const method = req?.method || "GET";
-		const body = method !== "GET" && method !== "HEAD" && event.body ? event.body : null;
+		const body =
+			method !== "GET" && method !== "HEAD" && event.body ? event.body : null;
 
 		const request = new Request(url, { method, headers, body });
 		const response = await flareServer.handle(request);
@@ -29,7 +30,8 @@ export function fromH3(flareServer) {
 }
 
 export async function toH3Handler(manifest) {
-	const manifestData = typeof manifest === "function" ? await manifest() : manifest;
+	const manifestData =
+		typeof manifest === "function" ? await manifest() : manifest;
 	const server = new FlareServer(manifestData);
 	return fromH3(server);
 }

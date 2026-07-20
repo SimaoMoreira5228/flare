@@ -77,6 +77,7 @@ impl Parser<'_> {
 							id,
 							tag,
 							attrs,
+							spreads: vec![],
 							children: Vec::new(),
 							is_static: true,
 							span: Span {
@@ -94,15 +95,47 @@ impl Parser<'_> {
 				}
 				Some('{') => {
 					self.advance();
-					if self.peek() == Some('.') && self.peek_nth(1) == Some('.') && self.peek_nth(2) == Some('.') {
+					if self.peek() == Some('/') && self.peek_nth(1) == Some('*') {
+						while self.pos + 1 < self.chars.len() {
+							if self.chars[self.pos] == '*' && self.chars[self.pos + 1] == '/' {
+								self.pos += 2;
+								break;
+							}
+							self.pos += 1;
+						}
+					} else if self.peek() == Some('.') && self.peek_nth(1) == Some('.') && self.peek_nth(2) == Some('.') {
 						self.advance();
 						self.advance();
 						self.advance();
-						while self.peek().is_some() && self.peek() != Some('}') {
-							self.advance();
+						let mut depth = 1i32;
+						let mut expr = String::new();
+						while self.pos < self.chars.len() && depth > 0 {
+							match self.chars[self.pos] {
+								'{' => depth += 1,
+								'}' => depth -= 1,
+								_ => {}
+							}
+							if depth > 0 {
+								expr.push(self.chars[self.pos]);
+								self.pos += 1;
+							}
 						}
 						if self.peek() == Some('}') {
 							self.advance();
+						}
+						let trimmed = expr.trim().to_string();
+						if !trimmed.is_empty() {
+							if is_component {
+								props.push(PropAssignment {
+									name: String::new(),
+									value: AttrValue::Spread(trimmed),
+								});
+							} else {
+								attrs.push(Attribute {
+									name: String::new(),
+									value: AttrValue::Spread(trimmed),
+								});
+							}
 						}
 					} else {
 						return Err(crate::parser::error::unexpected_with_help(
@@ -146,6 +179,7 @@ impl Parser<'_> {
 				id,
 				tag,
 				attrs,
+				spreads: vec![],
 				children,
 				is_static,
 				span: Span {

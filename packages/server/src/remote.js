@@ -214,7 +214,9 @@ export async function handleRemote(request, { reRender } = {}) {
 				try {
 					for await (const chunk of result.generator) {
 						await writer.write(
-							new TextEncoder().encode(`data: ${JSON.stringify(flatten(chunk))}\n\n`),
+							new TextEncoder().encode(
+								`data: ${JSON.stringify(flatten(chunk))}\n\n`,
+							),
 						);
 					}
 				} catch (e) {
@@ -243,10 +245,13 @@ export async function handleRemote(request, { reRender } = {}) {
 				const refererUrl = new URL(referer);
 				const html = await reRender(refererUrl.pathname);
 				if (html) {
-					return new Response(JSON.stringify(flatten({ $flight: { result: result.body, html } })), {
-						status: result.status,
-						headers: { "Content-Type": "application/json" },
-					});
+					return new Response(
+						JSON.stringify(flatten({ $flight: { result: result.body, html } })),
+						{
+							status: result.status,
+							headers: { "Content-Type": "application/json" },
+						},
+					);
 				}
 			}
 		}

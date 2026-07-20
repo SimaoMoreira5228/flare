@@ -11,7 +11,15 @@
 		"./package.json": "./package.json"
 	},
 	"dependencies": {
+		"@flare/router": "workspace:*",
 		"@flare/runtime": "workspace:*",
-		"@flare/router": "workspace:*"
+		"@jridgewell/trace-mapping": "^0.3.31"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"test:watch": "vitest"
+	},
+	"devDependencies": {
+		"vitest": "^4.1.10"
 	}
 }

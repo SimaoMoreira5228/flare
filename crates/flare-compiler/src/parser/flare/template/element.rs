@@ -38,6 +38,7 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 						id,
 						tag,
 						attrs,
+						spreads: vec![],
 						children: Vec::new(),
 						is_static: true,
 						span: Span {
@@ -95,6 +96,7 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 			id,
 			tag,
 			attrs,
+			spreads: vec![],
 			children,
 			is_static,
 			span: Span {

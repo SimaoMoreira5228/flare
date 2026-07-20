@@ -1,5 +1,9 @@
 export { $head } from "./head.js";
 
+export function viewTransition(fn) {
+	return Promise.resolve(fn());
+}
+
 import { Result } from "./result.js";
 
 export function $signal(initial) {

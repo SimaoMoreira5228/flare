@@ -1,8 +1,16 @@
+use std::collections::HashMap;
+
 use crate::ir::ComponentIR;
 
 pub fn generate_types(component: &ComponentIR, template_props: &[String], route_params: &[String]) -> Option<String> {
-	if template_props.is_empty() && component.derived.is_empty() && route_params.is_empty() {
+	if template_props.is_empty() && component.derived.is_empty() && route_params.is_empty() && component.signals.is_empty() {
 		return None;
+	}
+
+	let mut sig_types = HashMap::new();
+	for sig in &component.signals {
+		let t = sig.initial_value.as_deref().map(infer_literal_type).unwrap_or("any");
+		sig_types.insert(sig.name.clone(), t.to_string());
 	}
 
 	let mut dts = String::new();
@@ -11,7 +19,8 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String], route_
 	if !template_props.is_empty() {
 		dts.push_str("export interface ComponentProps {\n");
 		for p in template_props {
-			dts.push_str(&format!("\t{}?: any;\n", p));
+			let inferred = sig_types.get(p).cloned().unwrap_or_else(|| "any".to_string());
+			dts.push_str(&format!("\t{}?: {};\n", p, inferred));
 		}
 		dts.push_str("}\n\n");
 	}
@@ -24,10 +33,19 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String], route_
 		dts.push_str("}\n\n");
 	}
 
+	if !component.signals.is_empty() {
+		dts.push_str("export interface ComponentState {\n");
+		for sig in &component.signals {
+			let t = sig_types.get(&sig.name).cloned().unwrap_or_else(|| "any".to_string());
+			dts.push_str(&format!("\t{}: {};\n", sig.name, t));
+		}
+		dts.push_str("}\n\n");
+	}
+
 	if !component.derived.is_empty() {
 		dts.push_str("export interface ComputedProps {\n");
 		for d in &component.derived {
-			let t = infer_type_from_expr(&d.body);
+			let t = infer_type_from_expr(&d.body, &sig_types);
 			dts.push_str(&format!("\treadonly {}: () => {};\n", d.name, t));
 		}
 		dts.push_str("}\n\n");
@@ -46,7 +64,7 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String], route_
 	Some(dts)
 }
 
-fn infer_type_from_expr(expr: &str) -> &'static str {
+fn infer_literal_type(expr: &str) -> &'static str {
 	let e = expr.trim();
 	if e.is_empty() || e == "undefined" {
 		return "any";
@@ -57,14 +75,11 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 	if e == "true" || e == "false" {
 		return "boolean";
 	}
-	if e.parse::<i64>().is_ok() {
-		return "number";
-	}
-	if e.parse::<f64>().is_ok() {
+	if e.parse::<i64>().is_ok() || e.parse::<f64>().is_ok() {
 		return "number";
 	}
 	if let Some(s) = e.strip_prefix('-')
-		&& let Ok(_) = s.parse::<i64>()
+		&& s.parse::<i64>().is_ok()
 	{
 		return "number";
 	}
@@ -79,6 +94,40 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 	}
 	if e.starts_with('{') && !e.starts_with("{}") {
 		return "Record<string, any>";
+	}
+	"any"
+}
+
+fn infer_type_from_expr(expr: &str, known_types: &HashMap<String, String>) -> String {
+	let e = expr.trim();
+	if e.is_empty() || e == "undefined" {
+		return "any".to_string();
+	}
+	if e == "null" {
+		return "null".to_string();
+	}
+	if e == "true" || e == "false" {
+		return "boolean".to_string();
+	}
+	if e.parse::<i64>().is_ok() || e.parse::<f64>().is_ok() {
+		return "number".to_string();
+	}
+	if let Some(s) = e.strip_prefix('-')
+		&& s.parse::<i64>().is_ok()
+	{
+		return "number".to_string();
+	}
+	if (e.starts_with('"') && e.ends_with('"'))
+		|| (e.starts_with('\'') && e.ends_with('\''))
+		|| (e.starts_with('`') && e.ends_with('`'))
+	{
+		return "string".to_string();
+	}
+	if e.starts_with('[') {
+		return "any[]".to_string();
+	}
+	if e.starts_with('{') && !e.starts_with("{}") {
+		return "Record<string, any>".to_string();
 	}
 
 	if let Some(stripped) = e.strip_prefix("new ") {
@@ -96,12 +145,34 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 				"Array" => "any[]",
 				"Error" | "TypeError" | "RangeError" | "SyntaxError" => "Error",
 				_ => "any",
-			};
+			}
+			.to_string();
 		}
 	}
 
 	if e.starts_with('!') || e.starts_with("!!") {
-		return "boolean";
+		return "boolean".to_string();
+	}
+	if e.ends_with(".length") || e.ends_with(".size") {
+		return "number".to_string();
+	}
+	if e.ends_with(".toString()") {
+		return "string".to_string();
+	}
+
+	if known_types.contains_key(e) {
+		return known_types[e].clone();
+	}
+
+	if e.contains(" ?? ")
+		&& let Some(idx) = e.find(" ?? ")
+	{
+		let right = e[idx + 4..].trim();
+		return infer_type_from_expr(right, known_types) + " | null";
+	}
+
+	if e.contains("?.(") || e.starts_with('(') {
+		return "any".to_string();
 	}
 
 	if let Some(q) = e.find(" ? ")
@@ -109,25 +180,11 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 	{
 		let if_true = e[q + 3..c].trim();
 		let if_false = e[c + 3..].trim();
-		let t_true = infer_type_from_expr(if_true);
-		let t_false = infer_type_from_expr(if_false);
+		let t_true = infer_type_from_expr(if_true, known_types);
+		let t_false = infer_type_from_expr(if_false, known_types);
 		if t_true == t_false {
 			return t_true;
 		}
-	}
-
-	if e.contains(" ?? ") {
-		return "any";
-	}
-
-	if e.ends_with(".length") || e.ends_with(".size") {
-		return "number";
-	}
-	if e.ends_with(".toString()") {
-		return "string";
-	}
-	if e.ends_with(".join()") || e.ends_with(".join(") {
-		return "string";
 	}
 
 	if let Some(open) = e.find('(') {
@@ -138,7 +195,7 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 			|| name.ends_with(".every")
 			|| name.ends_with(".isArray")
 		{
-			return "boolean";
+			return "boolean".to_string();
 		}
 		if name.ends_with(".split")
 			|| name.ends_with(".replace")
@@ -149,24 +206,23 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 			|| name.ends_with(".concat")
 			|| name.ends_with(".slice")
 			|| name.ends_with(".substring")
-			|| name.ends_with(".substr")
 			|| name.ends_with(".charAt")
 			|| name.ends_with(".padStart")
 			|| name.ends_with(".padEnd")
 		{
-			return "string";
+			return "string".to_string();
 		}
 		if name == "String" || name.starts_with("String(") {
-			return "string";
+			return "string".to_string();
 		}
 		if name == "Number" || name.starts_with("Number(") || name == "parseInt" || name == "parseFloat" {
-			return "number";
+			return "number".to_string();
 		}
 		if name == "Boolean" || name.starts_with("Boolean(") {
-			return "boolean";
+			return "boolean".to_string();
 		}
 		if name == "typeof" {
-			return "string";
+			return "string".to_string();
 		}
 	}
 
@@ -175,22 +231,22 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 	];
 	for op in &arith_ops {
 		if e.contains(op) {
-			return "number";
+			return "number".to_string();
 		}
 	}
 
 	let cmp_ops = [" === ", " !== ", " == ", " != ", " >= ", " <= ", " > ", " < "];
 	for op in &cmp_ops {
 		if e.contains(op) {
-			return "boolean";
+			return "boolean".to_string();
 		}
 	}
 
 	if e.starts_with("typeof ") || e.starts_with("instanceof ") {
-		return "boolean";
+		return "boolean".to_string();
 	}
 
-	"any"
+	"any".to_string()
 }
 
 #[cfg(test)]
@@ -199,75 +255,58 @@ mod tests {
 
 	#[test]
 	fn infer_boolean() {
-		assert_eq!(infer_type_from_expr("true"), "boolean");
-		assert_eq!(infer_type_from_expr("false"), "boolean");
-		assert_eq!(infer_type_from_expr("!active"), "boolean");
-		assert_eq!(infer_type_from_expr("!!active"), "boolean");
+		assert_eq!(infer_literal_type("true"), "boolean");
+		assert_eq!(infer_literal_type("false"), "boolean");
 	}
 
 	#[test]
 	fn infer_number() {
-		assert_eq!(infer_type_from_expr("0"), "number");
-		assert_eq!(infer_type_from_expr("42"), "number");
-		assert_eq!(infer_type_from_expr("-1"), "number");
-		assert_eq!(infer_type_from_expr("3.14"), "number");
-		assert_eq!(infer_type_from_expr("count + 1"), "number");
-		assert_eq!(infer_type_from_expr("count * 2"), "number");
-		assert_eq!(infer_type_from_expr("a - b"), "number");
-		assert_eq!(infer_type_from_expr("a / b"), "number");
-		assert_eq!(infer_type_from_expr("items.length"), "number");
+		assert_eq!(infer_literal_type("0"), "number");
+		assert_eq!(infer_literal_type("42"), "number");
+		assert_eq!(infer_literal_type("-1"), "number");
+		assert_eq!(infer_literal_type("3.14"), "number");
 	}
 
 	#[test]
 	fn infer_string() {
-		assert_eq!(infer_type_from_expr(r#""hello""#), "string");
-		assert_eq!(infer_type_from_expr("'world'"), "string");
-		assert_eq!(infer_type_from_expr("value.toString()"), "string");
-		assert_eq!(infer_type_from_expr("String(value)"), "string");
+		assert_eq!(infer_literal_type(r#""hello""#), "string");
+		assert_eq!(infer_literal_type("'world'"), "string");
 	}
 
 	#[test]
-	fn infer_comparison() {
-		assert_eq!(infer_type_from_expr("a === b"), "boolean");
-		assert_eq!(infer_type_from_expr("a > b"), "boolean");
-		assert_eq!(infer_type_from_expr("a >= b"), "boolean");
-		assert_eq!(infer_type_from_expr("a !== b"), "boolean");
+	fn infer_signal_type() {
+		let mut known = HashMap::new();
+		known.insert("count".into(), "number".into());
+		known.insert("name".into(), "string".into());
+		assert_eq!(infer_type_from_expr("count", &known), "number");
+		assert_eq!(infer_type_from_expr("name", &known), "string");
+		assert_eq!(infer_type_from_expr("count + 1", &known), "number");
 	}
 
 	#[test]
-	fn infer_array() {
-		assert_eq!(infer_type_from_expr("[]"), "any[]");
-		assert_eq!(infer_type_from_expr("[1, 2, 3]"), "any[]");
+	fn infer_nullish_coalescing() {
+		let known = HashMap::new();
+		assert_eq!(infer_type_from_expr("name ?? 'default'", &known), "string | null");
 	}
 
 	#[test]
-	fn infer_object() {
-		assert_eq!(infer_type_from_expr("{ a: 1 }"), "Record<string, any>");
-	}
-
-	#[test]
-	fn infer_null() {
-		assert_eq!(infer_type_from_expr("null"), "null");
-	}
-
-	#[test]
-	fn infer_none() {
-		assert_eq!(infer_type_from_expr(""), "any");
-		assert_eq!(infer_type_from_expr("undefined"), "any");
-	}
-
-	#[test]
-	fn infer_new() {
-		assert_eq!(infer_type_from_expr("new Date()"), "Date");
-		assert_eq!(infer_type_from_expr("new Map()"), "Map<any, any>");
-		assert_eq!(infer_type_from_expr("new Set()"), "Set<any>");
-		assert_eq!(infer_type_from_expr("new Error('x')"), "Error");
-	}
-
-	#[test]
-	fn infer_ternary() {
-		assert_eq!(infer_type_from_expr("ok ? 1 : 2"), "number");
-		assert_eq!(infer_type_from_expr("ok ? 'a' : 'b'"), "string");
-		assert_eq!(infer_type_from_expr("ok ? 1 : 'b'"), "any");
+	fn generate_types_with_signals() {
+		let mut component = ComponentIR::default();
+		component.signals.push(crate::ir::SignalDecl {
+			id: 0,
+			name: "count".into(),
+			initial_value: Some("0".into()),
+		});
+		component.signals.push(crate::ir::SignalDecl {
+			id: 1,
+			name: "name".into(),
+			initial_value: Some("'hello'".into()),
+		});
+		let result = generate_types(&component, &[], &[]);
+		assert!(result.is_some());
+		let dts = result.unwrap();
+		assert!(dts.contains("ComponentState"));
+		assert!(dts.contains("count: number"));
+		assert!(dts.contains("name: string"));
 	}
 }

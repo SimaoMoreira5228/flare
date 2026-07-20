@@ -151,4 +151,15 @@ export function disposeAllIslands() {
 		entry.cleanup();
 	}
 	islandRegistry.clear();
+	disposeFrameworkIslands();
+}
+
+function disposeFrameworkIslands() {
+	const reg = window.__flare_framework_islands;
+	if (reg) {
+		for (const [, dispose] of reg) {
+			if (typeof dispose === "function") dispose();
+		}
+		reg.clear();
+	}
 }
