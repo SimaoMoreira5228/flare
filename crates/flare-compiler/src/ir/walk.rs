@@ -55,6 +55,7 @@ impl IRNode {
 			IRNode::Element(n) => n.id,
 			IRNode::Text(n) => n.id,
 			IRNode::ReactiveText(n) => n.id,
+			IRNode::UnsafeHtml(n) => n.id,
 			IRNode::Component(n) => n.id,
 			IRNode::Slot(n) => n.id,
 			IRNode::BlockIf(n) => n.id,

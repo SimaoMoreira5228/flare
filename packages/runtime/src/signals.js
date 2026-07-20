@@ -1,7 +1,9 @@
 let currentEffect = null;
 let currentOwner = null;
 const pendingEffects = new Set();
+const pendingRafEffects = new Set();
 let batchDepth = 0;
+let rafScheduled = false;
 
 function scheduleBatch() {
 	if (batchDepth > 0) return;
@@ -14,6 +16,19 @@ function flushBatch() {
 	for (const eff of effects) {
 		if (eff._dirty) eff._run();
 	}
+}
+
+function scheduleRafBatch() {
+	if (rafScheduled || batchDepth > 0) return;
+	rafScheduled = true;
+	requestAnimationFrame(() => {
+		rafScheduled = false;
+		const effects = [...pendingRafEffects];
+		pendingRafEffects.clear();
+		for (const eff of effects) {
+			if (eff._dirty) eff._run();
+		}
+	});
 }
 
 export function root(fn) {
@@ -52,13 +67,18 @@ export function $signal(initial) {
 			if (!sub._dirty) {
 				sub._dirty = true;
 				if (sub._isEffect) {
-					pendingEffects.add(sub);
+					if (sub._schedule === "raf") {
+						pendingRafEffects.add(sub);
+					} else {
+						pendingEffects.add(sub);
+					}
 				} else {
 					sub._run();
 				}
 			}
 		}
 		if (pendingEffects.size > 0) scheduleBatch();
+		if (pendingRafEffects.size > 0) scheduleRafBatch();
 	};
 
 	read.update = (fn) => read.set(fn(value));
@@ -99,13 +119,18 @@ export function $derived(fn) {
 				if (!sub._dirty) {
 					sub._dirty = true;
 					if (sub._isEffect) {
-						pendingEffects.add(sub);
+						if (sub._schedule === "raf") {
+							pendingRafEffects.add(sub);
+						} else {
+							pendingEffects.add(sub);
+						}
 					} else {
 						sub._run();
 					}
 				}
 			}
 			if (pendingEffects.size > 0) scheduleBatch();
+			if (pendingRafEffects.size > 0) scheduleRafBatch();
 		},
 		_dispose: () => {
 			for (const s of memo._subs) s._subs.delete(memo);
@@ -135,7 +160,7 @@ export function $derived(fn) {
 	return read;
 }
 
-export function $effect(fn) {
+export function $effect(fn, opts = {}) {
 	let cleanup = null;
 
 	const eff = {
@@ -143,6 +168,7 @@ export function $effect(fn) {
 		_cleanups: [],
 		_dirty: true,
 		_isEffect: true,
+		_schedule: opts.schedule || null,
 		_run: () => {
 			if (typeof cleanup === "function") {
 				cleanup();

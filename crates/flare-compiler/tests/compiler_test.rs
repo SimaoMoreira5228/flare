@@ -59,6 +59,7 @@ fn node_counts(ir: &flare_compiler::ir::ComponentIR) -> serde_json::Value {
 			IRNode::Element(_) => "element",
 			IRNode::Text(_) => "text",
 			IRNode::ReactiveText(_) => "reactive_text",
+			IRNode::UnsafeHtml(_) => "unsafe_html",
 			IRNode::Component(_) => "component",
 			IRNode::Slot(_) => "slot",
 			IRNode::BlockIf(_) => "block_if",

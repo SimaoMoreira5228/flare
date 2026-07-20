@@ -185,6 +185,13 @@ fn emit_nodes(
 			IRNode::ReactiveText(rt) => {
 				buf.line_with_span(format!("() => ({}),", rt.expression), Some(rt.span));
 			}
+			IRNode::UnsafeHtml(uh) => {
+				if target == BuildTarget::Server {
+					buf.line_with_span(format!("{{ __flare_html: {}, raw: true }},", uh.expression), Some(uh.span));
+				} else {
+					buf.line_with_span(format!("(() => {{ const _e = document.createElement('span'); _e.style.display = 'contents'; $effect(() => {{ _e.innerHTML = ({}); }}); return _e; }})(),", uh.expression), Some(uh.span));
+				}
+			}
 			IRNode::Element(el) => {
 				if target == BuildTarget::Server {
 					if el.is_static && el.children.is_empty() {

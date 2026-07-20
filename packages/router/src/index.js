@@ -83,41 +83,25 @@ export class Router {
 		return matches.length > 0 ? matches : null;
 	}
 
-	async loadPage(pathname) {
+	async resolve(pathname) {
 		const matches = this._matchRoute(pathname);
 		if (!matches) return null;
 
-		const results = await Promise.all(
+		return await Promise.all(
 			matches.map(async (m) => {
-				const mod = await m.route.loadComponent();
+				const [compMod, serverMod] = await Promise.all([
+					m.route.loadComponent(),
+					m.route.loadServer ? m.route.loadServer() : Promise.resolve({}),
+				]);
 				return {
-					component: mod.default || mod.Component,
+					component: compMod.default || compMod.Component,
+					load: serverMod.load || null,
+					actions: serverMod.actions || null,
 					params: m.params,
 					route: m.route,
 				};
 			}),
 		);
-
-		return results;
-	}
-
-	async loadServerModule(pathname) {
-		const matches = this._matchRoute(pathname);
-		if (!matches) return null;
-
-		const results = await Promise.all(
-			matches.map(async (m) => {
-				const mod = m.route.loadServer ? await m.route.loadServer() : {};
-				return {
-					load: mod.load || null,
-					actions: mod.actions || null,
-					params: m.params,
-					route: m.route,
-				};
-			}),
-		);
-
-		return results;
 	}
 
 	prefetch(pathname) {

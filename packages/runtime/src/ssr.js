@@ -97,6 +97,10 @@ async function* emitNode(node, signal) {
 		yield* emitNode(node.nodes, signal);
 		return;
 	}
+	if (node != null && typeof node === "object" && "__flare_html" in node) {
+		yield String(node.__flare_html);
+		return;
+	}
 	if (
 		node != null &&
 		typeof node === "object" &&

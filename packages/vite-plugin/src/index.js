@@ -208,6 +208,16 @@ export default function flarePlugin(opts = {}) {
 			const ssr = !!options?.ssr;
 			const target = ssr ? "server" : "client";
 
+			if (!ssr) {
+				const serverEnvMatch = code.match(/process\.env\.SERVER_(\w+)/g);
+				if (serverEnvMatch) {
+					const unique = [...new Set(serverEnvMatch)];
+					console.warn(
+						`[flare] WARN: ${id} references server-only env vars: ${unique.join(", ")}. These will be exposed to the client at build time. Use a load function or server action to keep them server-side.`,
+					);
+				}
+			}
+
 			const proc = spawnCompiler();
 			if (!proc) {
 				console.warn(`[flare] Compiler not found at ${compilerPath}`);

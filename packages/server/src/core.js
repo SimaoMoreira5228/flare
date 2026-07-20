@@ -4,6 +4,14 @@ import { renderComponent } from "@flare/runtime";
 import { renderPage, htmlDocument } from "./render.js";
 import { handleRemote } from "./remote.js";
 
+export class FlareError extends Error {
+	constructor(status, message) {
+		super(message);
+		this.status = status;
+		this.name = "FlareError";
+	}
+}
+
 export class FlareServer {
 	constructor(manifest, serverManifest) {
 		this.router = new Router(manifest, serverManifest);
@@ -23,7 +31,7 @@ export class FlareServer {
 			if (res) return res;
 		}
 
-		const matches = await this.router.loadPage(pathname);
+		const matches = await this.router.resolve(pathname);
 		if (matches) {
 			return await this.renderMatches(matches, pathname, platform, {
 				partial: request.headers.get("X-Flare-Navigate") === "1",
@@ -34,12 +42,10 @@ export class FlareServer {
 	}
 
 	async renderMatches(matches, pathname, platform, opts = {}) {
-		const serverMatches = await this.router.loadServerModule(pathname);
-
 		setHeadContext({ title: null, meta: [], links: [] });
 
 		const results = await Promise.allSettled(
-			serverMatches.map(async (m) => {
+			matches.map(async (m) => {
 				if (m.load) {
 					return await m.load({ params: m.params, platform });
 				}

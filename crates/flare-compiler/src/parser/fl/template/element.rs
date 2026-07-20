@@ -168,6 +168,43 @@ pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Resu
 				if parser.peek_nth(1) == Some(':') || parser.peek_nth(1) == Some('/') {
 					return Ok(());
 				}
+				if parser.peek_nth(1) == Some('@') {
+					parser.advance();
+					parser.advance();
+					let directive = parser.read_ident();
+					if directive == "html" {
+						parser.skip_ws();
+						let mut depth = 1i32;
+						let mut expr = String::new();
+						while parser.pos < parser.chars.len() && depth > 0 {
+							match parser.chars[parser.pos] {
+								'{' => depth += 1,
+								'}' => depth -= 1,
+								_ => {}
+							}
+							if depth > 0 {
+								expr.push(parser.chars[parser.pos]);
+								parser.pos += 1;
+							}
+						}
+						if parser.peek() == Some('}') {
+							parser.advance();
+						}
+						let trimmed = expr.trim().to_string();
+						if !trimmed.is_empty() {
+							children.push(IRNode::UnsafeHtml(UnsafeHtmlNode {
+								id: parser.lowerer.next_id(),
+								expression: trimmed,
+								span: Span {
+									start: parser.pos - expr.len() - 7,
+									end: parser.pos,
+								},
+							}));
+						}
+						continue;
+					}
+					continue;
+				}
 				parser.advance();
 				let mut depth = 1i32;
 				let mut expr = String::new();

@@ -28,6 +28,9 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 			IRNode::ReactiveText(n) => {
 				props.extend(extract_props_from_expr(&n.expression));
 			}
+			IRNode::UnsafeHtml(n) => {
+				props.extend(extract_props_from_expr(&n.expression));
+			}
 			IRNode::Element(n) => {
 				for attr in &n.attrs {
 					match &attr.value {
@@ -140,6 +143,7 @@ fn extract_props_from_expr(expr: &str) -> Vec<String> {
 fn resolve_node_dependencies(node: &IRNode, signal_names: &HashMap<String, NodeId>) -> Vec<NodeId> {
 	match node {
 		IRNode::ReactiveText(n) => extract_signal_ids_from_expr(&n.expression, signal_names),
+		IRNode::UnsafeHtml(n) => extract_signal_ids_from_expr(&n.expression, signal_names),
 		IRNode::Element(n) => {
 			let mut deps = Vec::new();
 			for attr in &n.attrs {

@@ -1,7 +1,7 @@
 import { createServer as createHttpServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
-import { FlareServer } from "../core.js";
+import { FlareServer, FlareError } from "../core.js";
 
 const MIME = {
 	".html": "text/html",
@@ -43,12 +43,16 @@ export function createRequestHandler(server, opts = {}) {
 			)
 				return;
 
-			const request = new Request(url, {
+			const hasBody = req.method !== "GET" && req.method !== "HEAD";
+			const requestInit = {
 				method: req.method,
 				headers: req.headers,
-				body: req.method !== "GET" && req.method !== "HEAD" ? req : null,
-				duplex: "half",
-			});
+			};
+			if (hasBody) {
+				requestInit.body = req;
+				requestInit.duplex = "half";
+			}
+			const request = new Request(url, requestInit);
 
 			const response = await server.handle(request);
 
@@ -66,9 +70,10 @@ export function createRequestHandler(server, opts = {}) {
 			}
 			res.end();
 		} catch (err) {
-			console.error("Flare server error:", err);
-			res.writeHead(500, { "Content-Type": "text/html" });
-			res.end("<h1>500 Server Error</h1>");
+			const status = err instanceof FlareError ? err.status : 500;
+			if (status >= 500) console.error("Flare server error:", err);
+			res.writeHead(status, { "Content-Type": "text/plain" });
+			res.end(err.message || "Internal Server Error");
 		}
 	};
 }

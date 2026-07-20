@@ -4,6 +4,8 @@
 
 const handlers = new Map();
 
+let _refreshCtx = null;
+
 export function query(schema, fn) {
 	if (typeof schema === "function") {
 		fn = schema;
@@ -13,10 +15,9 @@ export function query(schema, fn) {
 	const self = register(id, fn, { type: "query", schema });
 	const q = Object.assign(() => {}, self);
 	q.refresh = async (...args) => {
-		const entry = handlers.get(id);
-		if (entry) {
-			if (!entry._pending) entry._pending = [];
-			entry._pending.push(args);
+		if (_refreshCtx) {
+			if (!_refreshCtx.has(id)) _refreshCtx.set(id, []);
+			_refreshCtx.get(id).push(args);
 		}
 		return { args, value: undefined };
 	};
@@ -118,21 +119,29 @@ export async function dispatchRemote(name, args) {
 			const generator = entry.fn(...(args || []));
 			return { status: 200, isStream: true, generator };
 		}
-		const result = await entry.fn(...(args || []));
+
+		const prevCtx = _refreshCtx;
+		const refreshCtx = new Map();
+		_refreshCtx = refreshCtx;
+		let result;
+		try {
+			result = await entry.fn(...(args || []));
+		} finally {
+			_refreshCtx = prevCtx;
+		}
 
 		const refreshResults = {};
-		for (const [qid, handler] of handlers) {
-			if (!handler._pending) continue;
-			if (handler.opts.type === "query") {
+		for (const [qid, argList] of refreshCtx) {
+			const qEntry = handlers.get(qid);
+			if (qEntry && qEntry.opts.type === "query") {
 				const results = await Promise.all(
-					handler._pending.map(async (a) => ({
-						value: await handler.fn(...(a || [])),
+					argList.map(async (a) => ({
+						value: await qEntry.fn(...(a || [])),
 						args: a,
 					})),
 				);
 				refreshResults[qid] = results.length === 1 ? results[0] : results;
 			}
-			delete handler._pending;
 		}
 
 		if (

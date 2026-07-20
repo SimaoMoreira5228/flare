@@ -58,12 +58,20 @@ pub enum IRNode {
 	Element(ElementNode),
 	Text(TextNode),
 	ReactiveText(ReactiveTextNode),
+	UnsafeHtml(UnsafeHtmlNode),
 	Component(ComponentNode),
 	Slot(SlotNode),
 	BlockIf(BlockIf),
 	BlockEach(BlockEach),
 	BlockAwait(BlockAwait),
 	Fragment(FragmentNode),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnsafeHtmlNode {
+	pub id: NodeId,
+	pub expression: String,
+	pub span: Span,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

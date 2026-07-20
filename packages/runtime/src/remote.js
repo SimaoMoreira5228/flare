@@ -119,9 +119,8 @@ export function queryLive(schema, fn) {
 	return remote;
 }
 
-export function command(schema, fn, opts = {}) {
+export function command(schema, fn) {
 	if (typeof schema === "function") {
-		opts = fn || {};
 		fn = schema;
 		schema = null;
 	}
@@ -137,11 +136,7 @@ export function command(schema, fn, opts = {}) {
 				"X-Flare-CSRF":
 					(typeof window !== "undefined" && window.__flare_csrf) || "",
 			},
-			body: JSON.stringify({
-				args,
-				type: "command",
-				invalidates: opts.invalidates || [],
-			}),
+			body: JSON.stringify({ args, type: "command" }),
 		});
 		const data = await res.json().catch(() => ({}));
 		if (!res.ok) {

@@ -8,3 +8,15 @@ export {
 	prerender,
 	redirect,
 } from "./remote.js";
+
+export class FlareError extends Error {
+	constructor(status, message) {
+		super(message);
+		this.status = status;
+		this.name = "FlareError";
+	}
+}
+
+export function flare(status, message) {
+	return new FlareError(status, message);
+}
