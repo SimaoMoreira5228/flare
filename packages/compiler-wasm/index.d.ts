@@ -14,4 +14,5 @@ export function compile(
 	path: string,
 	content: string,
 	target?: "client" | "server",
+	routeParams?: string[],
 ): CodegenOutput;

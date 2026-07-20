@@ -1,3 +1,5 @@
+import { flatten } from "@flare/runtime/serialize";
+
 const handlers = new Map();
 
 let _refreshCtx = null;
@@ -159,7 +161,7 @@ export async function dispatchRemote(name, args) {
 	}
 }
 
-export async function handleRemote(request) {
+export async function handleRemote(request, { reRender } = {}) {
 	const url = new URL(request.url);
 	if (!url.pathname.startsWith("/_flare/remote/")) return null;
 	const name = url.pathname.slice(15);
@@ -212,7 +214,7 @@ export async function handleRemote(request) {
 				try {
 					for await (const chunk of result.generator) {
 						await writer.write(
-							new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`),
+							new TextEncoder().encode(`data: ${JSON.stringify(flatten(chunk))}\n\n`),
 						);
 					}
 				} catch (e) {
@@ -234,7 +236,22 @@ export async function handleRemote(request) {
 			});
 		}
 
-		return new Response(JSON.stringify(result.body), {
+		const singleFlight = request.headers.get("X-Flare-Single-Flight");
+		if (singleFlight && reRender && result.status < 300) {
+			const referer = request.headers.get("referer");
+			if (referer) {
+				const refererUrl = new URL(referer);
+				const html = await reRender(refererUrl.pathname);
+				if (html) {
+					return new Response(JSON.stringify(flatten({ $flight: { result: result.body, html } })), {
+						status: result.status,
+						headers: { "Content-Type": "application/json" },
+					});
+				}
+			}
+		}
+
+		return new Response(JSON.stringify(flatten(result.body)), {
 			status: result.status,
 			headers: { "Content-Type": "application/json" },
 		});

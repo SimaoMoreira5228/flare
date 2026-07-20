@@ -27,7 +27,7 @@ async fn main() -> miette::Result<()> {
 		Some("--watch-json") => run_watch_json().await,
 		Some(path) if !path.starts_with('-') => {
 			let source = std::fs::read_to_string(path).map_err(|e| miette::miette!("Failed to read {path}: {e}"))?;
-			let output = compile_source(path, &source, BuildTarget::Client)?;
+			let output = compile_source(path, &source, BuildTarget::Client, &[])?;
 			println!("{}", serde_json::to_string(&output).unwrap());
 			Ok(())
 		}
@@ -141,6 +141,7 @@ struct CompileRequest {
 	code: Option<String>,
 	code_file: Option<String>,
 	target: Option<String>,
+	route_params: Option<Vec<String>>,
 }
 
 async fn run_watch_json() -> miette::Result<()> {
@@ -192,7 +193,8 @@ async fn run_watch_json() -> miette::Result<()> {
 					}
 				};
 
-				match compile_source(&msg.path, &source, target) {
+				let route_params = msg.route_params.unwrap_or_default();
+				match compile_source(&msg.path, &source, target, &route_params) {
 					Ok(json) => {
 						let resp = serde_json::json!({
 							"id": msg.id,
@@ -224,7 +226,7 @@ fn send_response(resp: serde_json::Value) {
 	let _ = stdout.flush();
 }
 
-fn compile_source(path: &str, source: &str, target: BuildTarget) -> miette::Result<flare_compiler::codegen::CodegenOutput> {
+fn compile_source(path: &str, source: &str, target: BuildTarget, route_params: &[String]) -> miette::Result<flare_compiler::codegen::CodegenOutput> {
 	let source_file = if path.ends_with(".remote.ts") {
 		flare_compiler::parser::SourceFile::Remote {
 			path: path.to_string(),
@@ -249,6 +251,7 @@ fn compile_source(path: &str, source: &str, target: BuildTarget) -> miette::Resu
 
 	flare_compiler::Compiler::new()
 		.target(target)
+		.route_params(route_params.to_vec())
 		.compile(source_file)
 		.map_err(|e| miette::miette!("{e}"))
 }

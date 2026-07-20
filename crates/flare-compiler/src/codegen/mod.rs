@@ -32,7 +32,7 @@ pub struct CodegenOutput {
 	pub props: Vec<String>,
 }
 
-pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, path: &str) -> Result<CodegenOutput> {
+pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, path: &str, route_params: &[String]) -> Result<CodegenOutput> {
 	let opt = if target == BuildTarget::Client {
 		crate::optimizer::optimize(analysis)?
 	} else {
@@ -132,7 +132,7 @@ pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, p
 	buf.dedent();
 	buf.line_raw("}");
 
-	let dts = types::generate_types(component, &props, &[]);
+	let dts = types::generate_types(component, &props, route_params);
 	let css = css::emit_scoped_css(component);
 	let (js_code, js_map) = buf.into_output();
 

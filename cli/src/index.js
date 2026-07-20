@@ -23,7 +23,13 @@ Usage:
   flare dev              Start development server
   flare build            Build for production
   flare preview          Preview production build
-  flare create <name>    Create a new project (--fl, --ts, --adapter=node|cloudflare)
+  flare create <name>    Create a new project
+    --flare              Use .flare template syntax instead of JSX
+    --ts                 Add TypeScript config (tsconfig.json)
+    --tailwind           Add Tailwind CSS v4 support
+    --adapter=node       Use Node.js adapter (default)
+    --adapter=cloudflare Use Cloudflare Workers adapter
+    --adapter=static     Generate static site
       `);
 	}
 }
@@ -40,11 +46,15 @@ async function dev() {
 
 async function build() {
 	const { build } = await import("vite");
+	const flarePlugin = await import("@flare/vite-plugin").then((m) => m.default());
+
 	await build({
 		root: process.cwd(),
-		plugins: [await import("@flare/vite-plugin").then((m) => m.default())],
+		build: { outDir: "dist/client" },
+		plugins: [flarePlugin],
 	});
-	console.log("Flare build complete.");
+
+	console.log("Flare build complete: dist/client");
 }
 
 async function preview() {
@@ -60,6 +70,7 @@ async function createProject(args) {
 	const name = args.find((a) => !a.startsWith("--"));
 	const useFlare = args.includes("--flare");
 	const useTs = args.includes("--ts");
+	const useTailwind = args.includes("--tailwind");
 	const adapter = parseAdapter(args);
 
 	if (!name) {
@@ -98,9 +109,15 @@ async function createProject(args) {
 				dependencies: {
 					"@flare/runtime": "latest",
 					flare: "latest",
-					...(adapter === "cloudflare"
-						? { "@flare/adapter-cloudflare-workers": "latest" }
-						: {}),
+				...(adapter === "cloudflare"
+					? { "@flare/adapter-cloudflare-workers": "latest" }
+					: adapter === "static"
+						? { "@flare/adapter-static": "latest" }
+						: adapter === "node"
+							? { "@flare/server": "latest" }
+							: { h3: "latest", "@flare/server": "latest" }),
+					...(useTs ? { typescript: "^5.0" } : {}),
+					...(useTailwind ? { tailwindcss: "^4.0", "@tailwindcss/vite": "^4.0" } : {}),
 				},
 			},
 			null,
@@ -113,11 +130,93 @@ async function createProject(args) {
 		`
 import { defineConfig } from 'vite'
 import flare from '@flare/vite-plugin'
-
+${useTailwind ? "import tailwindcss from '@tailwindcss/vite'" : ""}${adapter === "static" ? "\nimport staticAdapter from '@flare/adapter-static'" : ""}
 export default defineConfig({
-  plugins: [flare()],
+  plugins: [flare()${useTailwind ? ", tailwindcss()" : ""}],${adapter === "cloudflare" ? "\n  server: { ssr: { external: ['@flare/adapter-cloudflare'] } }," : adapter === "static" ? "\n  adapter: staticAdapter()," : ""}
 })`.trimStart(),
 	);
+
+	if (useTailwind) {
+		writeFileSync(
+			join(dir, "src/app.css"),
+			`@import "tailwindcss";
+`,
+		);
+	}
+
+	if (adapter === "cloudflare") {
+		writeFileSync(
+			join(dir, "wrangler.toml"),
+			`
+name = "${name}"
+main = "dist/server/index.js"
+compatibility_date = "2026-01-01"
+
+[site.bucket]
+bucket = "./dist/client"
+`.trimStart(),
+		);
+	}
+
+	if (adapter === "static") {
+		const outDir = join(dir, "dist", "client");
+		writeFileSync(join(dir, "static.config.js"), `export default { outDir: ${JSON.stringify(outDir)} };
+`);
+	}
+
+	if (adapter === "node") {
+		writeFileSync(
+			join(dir, "server.js"),
+			`
+import { createServer } from '@flare/server'
+
+const port = parseInt(process.env.PORT || '3000', 10)
+
+const server = await createServer({
+  port,
+  clientDir: 'dist/client',
+  publicDir: 'public',
+})
+
+console.log('Server running on http://localhost:' + server.port)
+`.trimStart(),
+		);
+	} else if (adapter !== "cloudflare" && adapter !== "static") {
+		writeFileSync(
+			join(dir, "server.js"),
+			`
+import { createH3Server } from '@flare/server/adapters/h3'
+
+const port = parseInt(process.env.PORT || '3000', 10)
+await createH3Server({ port })
+`.trimStart(),
+		);
+	}
+
+	if (useTs) {
+		writeFileSync(
+			join(dir, "tsconfig.json"),
+			JSON.stringify(
+				{
+					compilerOptions: {
+						target: "ESNext",
+						module: "ESNext",
+						moduleResolution: "bundler",
+						jsx: "react-jsx",
+						jsxImportSource: "flare",
+						strict: true,
+						noEmit: true,
+						isolatedModules: true,
+						skipLibCheck: true,
+						types: ["@flare/runtime"],
+					},
+					include: ["src"],
+				},
+				null,
+				2,
+			) + "\n",
+		);
+	}
 
 	if (useFlare) {
 		writeFileSync(
@@ -172,6 +271,7 @@ export default function Home() {
 	writeFileSync(
 		join(dir, "src/main.jsx"),
 		`
+${useTailwind ? "import './app.css'" : ""}
 import { mount } from '@flare/runtime'
 import Home from './routes/page.${pageExt}'
 

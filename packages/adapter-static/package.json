@@ -1,0 +1,20 @@
+{
+	"name": "@flare/adapter-static",
+	"version": "0.1.0",
+	"description": "Flare static site adapter — prerenders all routes to HTML",
+	"type": "module",
+	"main": "./src/index.js",
+	"exports": {
+		".": "./src/index.js"
+	},
+	"dependencies": {
+		"@flare/adapter-utils": "workspace:*",
+		"@flare/router": "workspace:*",
+		"@flare/runtime": "workspace:*",
+		"@flare/server": "workspace:*",
+		"@flare/vite-plugin": "workspace:*"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

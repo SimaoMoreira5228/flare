@@ -17,12 +17,14 @@ use wasm_bindgen::prelude::*;
 #[derive(Debug, Clone)]
 pub struct Compiler {
 	target: BuildTarget,
+	route_params: Vec<String>,
 }
 
 impl Default for Compiler {
 	fn default() -> Self {
 		Self {
 			target: BuildTarget::Client,
+			route_params: Vec::new(),
 		}
 	}
 }
@@ -37,13 +39,19 @@ impl Compiler {
 		self
 	}
 
+	pub fn route_params(mut self, params: Vec<String>) -> Self {
+		self.route_params = params;
+		self
+	}
+
 	pub fn compile(&self, source: SourceFile) -> Result<CodegenOutput> {
+		let route_params = &self.route_params;
 		match source {
 			SourceFile::Jsx { ref path, .. } | SourceFile::Flare { ref path, .. } | SourceFile::Md { ref path, .. } => {
 				let path = path.clone();
 				let component = parser::parse(source)?;
 				let analysis = analyzer::analyze(component)?;
-				codegen::codegen(analysis, self.target, &path)
+				codegen::codegen(analysis, self.target, &path, route_params)
 			}
 			SourceFile::Remote { path, content } => {
 				let functions = remote::parse_remote(&content, &path)?;
@@ -83,10 +91,16 @@ impl Compiler {
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
-pub fn compile_wasm(source_type: &str, path: &str, content: &str, target: &str) -> core::result::Result<String, String> {
+pub fn compile_wasm(source_type: &str, path: &str, content: &str, target: &str, route_params: &str) -> core::result::Result<String, String> {
 	let build_target = match target {
 		"server" => BuildTarget::Server,
 		_ => BuildTarget::Client,
+	};
+
+	let rp: Vec<String> = if route_params.is_empty() {
+		Vec::new()
+	} else {
+		serde_json::from_str(route_params).unwrap_or_default()
 	};
 
 	let source_file = match source_type {
@@ -109,7 +123,7 @@ pub fn compile_wasm(source_type: &str, path: &str, content: &str, target: &str) 
 		_ => return Err("Invalid source type".into()),
 	};
 
-	let compiler = Compiler::new().target(build_target);
+	let compiler = Compiler::new().target(build_target).route_params(rp);
 	let result = compiler.compile(source_file).map_err(|e| format!("{:?}", e))?;
 
 	serde_json::to_string(&result).map_err(|e| e.to_string())

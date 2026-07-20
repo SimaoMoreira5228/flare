@@ -89,7 +89,7 @@ export function createCompilerClient(opts = {}) {
 		return proc;
 	}
 
-	function send(idVal, path, code, target) {
+	function send(idVal, path, code, target, routeParams = []) {
 		return new Promise((resolve, reject) => {
 			const timeout = setTimeout(() => {
 				pending.delete(idVal);
@@ -115,8 +115,9 @@ export function createCompilerClient(opts = {}) {
 							code: null,
 							target,
 							codeFile: writeTempFile(code),
+							route_params: routeParams,
 						}
-					: { id: idVal, path, code, target };
+					: { id: idVal, path, code, target, route_params: routeParams };
 
 			const msg = JSON.stringify(payload);
 			const buf = Buffer.from(msg);

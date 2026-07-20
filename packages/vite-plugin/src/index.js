@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { generateManifest } from "./manifest.js";
+import { generateManifest, getRouteParams } from "./manifest.js";
 import { findCompiler, createCompilerClient } from "./compiler.js";
 
 const FLARE_EXTENSIONS = [".jsx", ".tsx", ".flare", ".md", ".remote.ts"];
@@ -99,7 +99,9 @@ export default function flarePlugin(opts = {}) {
 			}
 
 			const idVal = compiler.getReqId();
-			const result = await compiler.send(idVal, id, code, target);
+			const routesDir = config ? join(config.root, "src/routes") : null;
+			const routeParams = routesDir ? getRouteParams(routesDir, id) : [];
+			const result = await compiler.send(idVal, id, code, target, routeParams);
 
 			if (result.error) {
 				console.error(`[flare] Compile error for ${id}:`, result.error);

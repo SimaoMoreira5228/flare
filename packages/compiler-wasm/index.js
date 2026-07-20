@@ -9,12 +9,13 @@ export async function initCompiler() {
 	}
 }
 
-export function compile(sourceType, path, content, target = "client") {
+export function compile(sourceType, path, content, target = "client", routeParams = []) {
 	if (!initialized) {
 		throw new Error(
 			"Flare WASM compiler not initialized. Call initCompiler() first.",
 		);
 	}
-	const result = compile_wasm(sourceType, path, content, target);
+	const rp = JSON.stringify(routeParams);
+	const result = compile_wasm(sourceType, path, content, target, rp);
 	return JSON.parse(result);
 }

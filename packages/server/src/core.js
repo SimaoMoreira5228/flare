@@ -27,7 +27,14 @@ export class FlareServer {
 		}
 
 		if (pathname.startsWith("/_flare/remote/")) {
-			const res = await handleRemote(request);
+			const res = await handleRemote(request, {
+				reRender: async (renderPath) => {
+					const matches = await this.router.resolve(renderPath);
+					if (!matches) return null;
+					const response = await this.renderMatches(matches, renderPath, { partial: true });
+					return response ? await response.text() : null;
+				},
+			});
 			if (res) return res;
 		}
 

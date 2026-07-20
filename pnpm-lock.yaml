@@ -23,9 +23,32 @@ importers:
 
   packages/adapter-cloudflare:
     dependencies:
+      '@flare/adapter-utils':
+        specifier: workspace:*
+        version: link:../adapter-utils
       '@flare/server':
         specifier: workspace:*
         version: link:../server
+
+  packages/adapter-static:
+    dependencies:
+      '@flare/adapter-utils':
+        specifier: workspace:*
+        version: link:../adapter-utils
+      '@flare/router':
+        specifier: workspace:*
+        version: link:../router
+      '@flare/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@flare/server':
+        specifier: workspace:*
+        version: link:../server
+      '@flare/vite-plugin':
+        specifier: workspace:*
+        version: link:../vite-plugin
+
+  packages/adapter-utils: {}
 
   packages/compiler-wasm: {}
 

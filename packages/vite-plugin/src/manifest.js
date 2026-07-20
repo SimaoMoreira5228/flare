@@ -22,6 +22,22 @@ export function generateManifest(routesDir) {
 	return routes;
 }
 
+export function getRouteParams(routesDir, fullPath) {
+	const rel = relative(routesDir, fullPath);
+	const parts = rel.split(sep);
+	const params = [];
+	for (const part of parts) {
+		const match = part.match(/^\[\.\.\.([^\]]+)\]$/);
+		if (match) {
+			params.push(match[1]);
+		} else {
+			const m = part.match(/^\[([^\]]+)\]$/);
+			if (m) params.push(m[1]);
+		}
+	}
+	return params;
+}
+
 function parseFile(routesDir, fullPath) {
 	const rel = relative(routesDir, fullPath);
 	const parts = rel.split(sep);

@@ -1,4 +1,5 @@
 import { $ok, $error } from "./result.js";
+import { unflatten } from "./serialize.js";
 
 const queryRegistry = new Map();
 
@@ -30,7 +31,7 @@ export function query(schema, fn) {
 				body: JSON.stringify({ args, type: "query" }),
 			});
 			if (!res.ok) return $error(await res.text());
-			const data = await res.json();
+			const data = unflatten(await res.json());
 			cache.set(key, { value: $ok(data), stale: false });
 			inflight.delete(key);
 			return $ok(data);
@@ -106,7 +107,7 @@ export function queryLive(schema, fn) {
 				for (const line of lines) {
 					if (line.startsWith("data: ")) {
 						try {
-							yield JSON.parse(line.slice(6));
+							yield unflatten(JSON.parse(line.slice(6)));
 						} catch {}
 					}
 				}
@@ -130,18 +131,29 @@ export function command(schema, fn) {
 		if (typeof document === "undefined") return $ok(await fn(...args));
 
 		const endpoint = remote.stableId || remote.name;
+		const isFlight = typeof document !== "undefined";
 		const res = await fetch(`/_flare/remote/${endpoint}`, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
 				"X-Flare-CSRF":
 					(typeof window !== "undefined" && window.__flare_csrf) || "",
+				...(isFlight ? { "X-Flare-Single-Flight": "1" } : {}),
 			},
 			body: JSON.stringify({ args, type: "command" }),
 		});
-		const data = await res.json().catch(() => ({}));
+		const rawData = await res.json().catch(() => ({}));
+		const data = unflatten(rawData);
 		if (!res.ok) {
 			return $error(data.error || "Request failed");
+		}
+
+		if (data?.$flight) {
+			const app = document.getElementById("app");
+			if (app && data.$flight.html) {
+				app.innerHTML = data.$flight.html;
+			}
+			return $ok(data.$flight.result);
 		}
 
 		if (data?._flareRedirect) {
@@ -189,7 +201,8 @@ export function form(schema, fn) {
 			},
 			body: formData,
 		});
-		const data = await res.json().catch(() => ({}));
+		const rawData = await res.json().catch(() => ({}));
+		const data = unflatten(rawData);
 		if (!res.ok) {
 			return $error(data.error || "Request failed");
 		}

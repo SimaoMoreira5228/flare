@@ -1,0 +1,17 @@
+{
+	"name": "@flare/adapter-utils",
+	"version": "0.1.0",
+	"description": "Flare adapter shared utilities — compress, redirects, trailing-slash, fallback",
+	"type": "module",
+	"main": "./src/index.js",
+	"exports": {
+		".": "./src/index.js",
+		"./compress": "./src/compress.js",
+		"./redirects": "./src/redirects.js",
+		"./trailing-slash": "./src/trailing-slash.js",
+		"./fallback": "./src/fallback.js"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
