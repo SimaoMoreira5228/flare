@@ -105,13 +105,22 @@ impl Parser<'_> {
 							self.advance();
 						}
 					} else {
-						miette::bail!("Unexpected {{ in JSX attrs (did you mean {{...spread}}?)");
+						return Err(crate::parser::error::unexpected_with_help(
+							self.source,
+							self.pos,
+							"Unexpected { in JSX attrs",
+							"Did you mean {{...spread}}?",
+						)
+						.into());
 					}
 				}
 				Some(c) if c.is_alphanumeric() || c == '_' || c == '$' => {
 					self.parse_jsx_attr(&mut attrs, &mut props, &mut client_directive, is_component);
 				}
-				_ => miette::bail!("Unexpected char in JSX attrs: {:?}", self.peek()),
+				_ => {
+					let msg = format!("Unexpected char in JSX attrs: {:?}", self.peek());
+					return Err(crate::parser::error::unexpected(self.source, self.pos, &msg).into());
+				}
 			}
 		}
 

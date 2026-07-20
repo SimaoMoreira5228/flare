@@ -14,20 +14,26 @@ export function $await(promiseFn) {
 	return s;
 }
 
-$await.all = function (...fns) {
+$await.all = (...fns) => {
 	const signals = fns.map(() => $signal());
 	$effect(() => {
 		const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
 		for (const s of signals) s.set();
 		Promise.all(ps).then(
-			(vs) => vs.forEach((v, i) => signals[i].set(Result.ok(v))),
-			(e) => signals.forEach((s) => s.set(Result.error(e))),
+			(vs) =>
+				vs.forEach((v, i) => {
+					signals[i].set(Result.ok(v));
+				}),
+			(e) =>
+				signals.forEach((s) => {
+					s.set(Result.error(e));
+				}),
 		);
 	});
 	return signals;
 };
 
-$await.settled = function (...fns) {
+$await.settled = (...fns) => {
 	const signals = fns.map(() => $signal());
 	$effect(() => {
 		const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));

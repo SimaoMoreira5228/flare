@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
-import { $signal, $effect, root, batch } from "../src/signals.js";
+import { $signal, $effect, root } from "../src/signals.js";
 
 describe("root", () => {
 	it("creates an ownership scope", () => {
-		let dispose;
+		let _dispose;
 		let s;
-		root((_dispose) => {
-			dispose = _dispose;
+		root((d) => {
+			_dispose = d;
 			s = $signal(0);
 		});
 		expect(s()).toBe(0);
@@ -33,12 +33,12 @@ describe("root", () => {
 
 	it("nested root creates independent scope", () => {
 		const order = [];
-		let innerDispose;
+		let _innerDispose;
 		let innerS;
 		root((outerDispose) => {
 			order.push("outer");
-			root((_dispose) => {
-				innerDispose = _dispose;
+			root((d) => {
+				_innerDispose = d;
 				innerS = $signal(0);
 				order.push("inner");
 			});

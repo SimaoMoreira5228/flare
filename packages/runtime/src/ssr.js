@@ -1,6 +1,6 @@
 export { $head } from "./head.js";
 
-import { Result, $ok, $error } from "./result.js";
+import { Result } from "./result.js";
 
 export function $signal(initial) {
 	const read = () => initial;
@@ -26,7 +26,7 @@ export function $each(iterable, _keyFn, mapFn) {
 	return items.flatMap((item, i) => mapFn(item, i));
 }
 
-export async function _legacy_$await(promiseFn, pendingFn, thenFn, catchFn) {
+export async function _legacy_$await(promiseFn, _pendingFn, thenFn, catchFn) {
 	try {
 		const value = await promiseFn();
 		return thenFn ? thenFn(value) : [];
@@ -46,28 +46,26 @@ export function $await(promiseFn) {
 	return read;
 }
 
-$await.all = function (...fns) {
-	return () => {
+$await.all =
+	(...fns) =>
+	() => {
 		const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
 		return Promise.all(ps).then(
 			(vs) => vs.map((v) => Result.ok(v)),
 			(e) => fns.map(() => Result.error(e)),
 		);
 	};
-};
 
-$await.settled = function (...fns) {
-	return () => {
+$await.settled =
+	(...fns) =>
+	() => {
 		const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
 		return Promise.allSettled(ps).then((results) =>
 			results.map((r) =>
-				r.status === "fulfilled"
-					? Result.ok(r.value)
-					: Result.error(r.reason),
+				r.status === "fulfilled" ? Result.ok(r.value) : Result.error(r.reason),
 			),
 		);
 	};
-};
 
 function escapeHtml(str) {
 	return String(str)
@@ -155,8 +153,13 @@ async function* emitNode(node, signal) {
 	) {
 		let html = `<${node.tag}`;
 		const attrs = node.attrs;
+		let innerRaw = null;
 		if (attrs) {
 			for (const [key, val] of Object.entries(attrs)) {
+				if (key === "innerHTML") {
+					innerRaw = typeof val === "function" ? val() : val;
+					continue;
+				}
 				if (key.startsWith("on")) continue;
 				const v = typeof val === "function" ? val() : val;
 				if (typeof v === "boolean") {
@@ -166,7 +169,10 @@ async function* emitNode(node, signal) {
 				}
 			}
 		}
-		if (node.children.length > 0) {
+		if (innerRaw != null) {
+			html += `>${String(innerRaw)}</${node.tag}>`;
+			yield html;
+		} else if (node.children.length > 0) {
 			html += ">";
 			yield html;
 			for (const child of node.children) {

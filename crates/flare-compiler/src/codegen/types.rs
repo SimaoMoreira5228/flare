@@ -1,7 +1,7 @@
 use crate::ir::ComponentIR;
 
-pub fn generate_types(component: &ComponentIR, template_props: &[String]) -> Option<String> {
-	if template_props.is_empty() && component.derived.is_empty() {
+pub fn generate_types(component: &ComponentIR, template_props: &[String], route_params: &[String]) -> Option<String> {
+	if template_props.is_empty() && component.derived.is_empty() && route_params.is_empty() {
 		return None;
 	}
 
@@ -16,6 +16,14 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String]) -> Opt
 		dts.push_str("}\n\n");
 	}
 
+	if !route_params.is_empty() {
+		dts.push_str("export interface RouteParams {\n");
+		for p in route_params {
+			dts.push_str(&format!("\t{}: string;\n", p));
+		}
+		dts.push_str("}\n\n");
+	}
+
 	if !component.derived.is_empty() {
 		dts.push_str("export interface ComputedProps {\n");
 		for d in &component.derived {
@@ -25,12 +33,15 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String]) -> Opt
 		dts.push_str("}\n\n");
 	}
 
-	let props_type = if template_props.is_empty() {
-		"Record<string, any>"
+	let mut final_type = if !template_props.is_empty() {
+		"ComponentProps".to_string()
 	} else {
-		"ComponentProps"
+		"Record<string, any>".to_string()
 	};
-	dts.push_str(&format!("export default function(props: {}): any;\n", props_type));
+	if !route_params.is_empty() {
+		final_type = format!("{} & RouteParams", final_type);
+	}
+	dts.push_str(&format!("export default function(props: {}): any;\n", final_type));
 
 	Some(dts)
 }

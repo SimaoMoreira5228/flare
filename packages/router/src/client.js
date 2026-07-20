@@ -4,7 +4,6 @@ import { rehydrateIslands, disposeAllIslands } from "@flare/runtime";
 
 export function createClientRouter(manifest) {
 	const router = new Router(manifest);
-	let dispose;
 
 	function runDeferredScripts(root) {
 		for (const s of root.querySelectorAll('script[type="flare/defer"]')) {

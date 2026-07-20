@@ -12,12 +12,6 @@ importers:
         specifier: 2.4.15
         version: 2.4.15
 
-  adapters/cloudflare:
-    dependencies:
-      '@flare/server':
-        specifier: workspace:*
-        version: link:../../packages/server
-
   cli:
     dependencies:
       '@flare/vite-plugin':
@@ -32,6 +26,8 @@ importers:
       '@flare/server':
         specifier: workspace:*
         version: link:../server
+
+  packages/compiler-wasm: {}
 
   packages/router: {}
 

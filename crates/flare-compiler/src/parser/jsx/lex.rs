@@ -32,7 +32,18 @@ impl<'a> Parser<'a> {
 	}
 
 	pub fn expect_char(&mut self, expected: char) -> miette::Result<()> {
-		lex::expect_char(&self.chars, &mut self.pos, expected)
+		lex::skip_ws(&self.chars, &mut self.pos);
+		match lex::advance(&self.chars, &mut self.pos) {
+			Some(c) if c == expected => Ok(()),
+			Some(c) => {
+				let pos = self.pos - 1;
+				Err(crate::parser::error::expected_char(self.source, pos, expected, c))?
+			}
+			None => {
+				let pos = self.pos;
+				Err(crate::parser::error::expected_eof(self.source, pos, expected))?
+			}
+		}
 	}
 
 	pub fn starts_with(&self, s: &str) -> bool {
@@ -60,6 +71,7 @@ impl<'a> Parser<'a> {
 	}
 
 	pub fn skip_to_matching_paren(&mut self) -> miette::Result<()> {
+		let start = self.pos;
 		let mut depth = 1i32;
 		while self.pos < self.chars.len() && depth > 0 {
 			match self.chars[self.pos] {
@@ -70,7 +82,7 @@ impl<'a> Parser<'a> {
 			self.pos += 1;
 		}
 		if depth != 0 {
-			miette::bail!("Unmatched parenthesis");
+			return Err(crate::parser::error::unexpected(self.source, start, "Unmatched parenthesis").into());
 		}
 		Ok(())
 	}

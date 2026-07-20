@@ -1,3 +1,5 @@
+import { Result } from "./result.js";
+
 export function $signal(initial) {
 	let value = initial;
 	const read = () => value;
@@ -31,66 +33,55 @@ export function $each(_parent, iterable, _keyFn, mapFn, _anchor) {
 	return items.flatMap((item, i) => mapFn(item, i));
 }
 
-export function $await(
-	_parent,
-	promiseFn,
-	pendingFn,
-	thenFn,
-	catchFn,
-	_anchor,
-) {
-	const fn =
-		typeof thenFn === "function"
-			? thenFn
-			: typeof pendingFn === "function"
-				? pendingFn
-				: null;
-	if (!fn) return [];
-	const nodes = fn();
-	return Array.isArray(nodes) ? nodes : [nodes];
-}
-
-import { Result, $ok, $error } from "./result.js";
-
 export function $await(promiseFn) {
-	let value = undefined;
+	let value;
 	const read = () => value;
-	read.set = (v) => { value = v; };
+	read.set = (_v) => {
+		value = _v;
+	};
 	const p = typeof promiseFn === "function" ? promiseFn() : promiseFn;
 	Promise.resolve(p).then(
-		(v) => { value = Result.ok(v); },
-		(e) => { value = Result.error(e); },
+		(v) => {
+			value = Result.ok(v);
+		},
+		(e) => {
+			value = Result.error(e);
+		},
 	);
 	return read;
 }
 
-$await.all = function (...fns) {
+$await.all = (...fns) => {
 	const signals = fns.map(() => {
 		const read = () => undefined;
-		read.set = (v) => {};
+		read.set = (_v) => {};
 		return read;
 	});
 	const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
 	Promise.all(ps).then(
-		(vs) => vs.forEach((v, i) => signals[i].set(Result.ok(v))),
-		(e) => signals.forEach((s) => s.set(Result.error(e))),
+		(vs) =>
+			vs.forEach((v, i) => {
+				signals[i].set(Result.ok(v));
+			}),
+		(e) =>
+			signals.forEach((s) => {
+				s.set(Result.error(e));
+			}),
 	);
 	return signals;
 };
 
-$await.settled = function (...fns) {
+$await.settled = (...fns) => {
 	const signals = fns.map(() => {
 		const read = () => undefined;
-		read.set = (v) => {};
+		read.set = (_v) => {};
 		return read;
 	});
 	const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
 	Promise.allSettled(ps).then((results) => {
 		results.forEach((r, i) => {
 			signals[i].set(
-				r.status === "fulfilled"
-					? Result.ok(r.value)
-					: Result.error(r.reason),
+				r.status === "fulfilled" ? Result.ok(r.value) : Result.error(r.reason),
 			);
 		});
 	});

@@ -1,3 +1,4 @@
+pub mod error;
 pub mod flare;
 pub mod jsx;
 pub mod lex;

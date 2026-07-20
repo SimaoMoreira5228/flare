@@ -25,6 +25,8 @@ pub struct ComponentIR {
 	pub derived: Vec<DerivedDecl>,
 	pub effects: Vec<EffectDecl>,
 	pub awaits: Vec<AwaitDecl>,
+	pub imports: Vec<String>,
+	pub raw_js: Vec<String>,
 	pub styles: Vec<ScopedStyle>,
 }
 
@@ -59,6 +61,7 @@ pub struct AwaitDecl {
 pub struct ScopedStyle {
 	pub hash: String,
 	pub css: String,
+	pub global: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

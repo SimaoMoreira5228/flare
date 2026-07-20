@@ -1,5 +1,14 @@
+import "./global.css"
+
+import.meta.hot.accept()
+
 let count = $signal(0)
 let doubled = $derived(() => count() * 2)
+
+<style global>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: sans-serif; }
+</style>
 
 <style>
   button { font-size: 1rem; color: var(--primary); }

@@ -1,0 +1,157 @@
+import { spawn as spawnProcess } from "node:child_process";
+import {
+	existsSync,
+	writeFileSync,
+	unlinkSync,
+	mkdtempSync,
+	readdirSync,
+	rmdirSync,
+} from "node:fs";
+import { resolve, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const LARGE_FILE_THRESHOLD = 51200;
+
+export function findCompiler(optPath) {
+	if (optPath) return optPath;
+	const env = process.env.FLARE_COMPILER_PATH;
+	if (env) return env;
+	const root = resolve(__dirname, "../../..");
+	const candidates = [
+		`${root}/target/release/flare-dev`,
+		`${root}/target/debug/flare-dev`,
+	];
+	for (const path of candidates) {
+		if (existsSync(path)) return path;
+	}
+	return null;
+}
+
+export function createCompilerClient(opts = {}) {
+	const pending = new Map();
+	let reqId = 0;
+	let compilerProcess = null;
+	let tempDir = null;
+
+	if (opts.tempDir) {
+		tempDir = opts.tempDir;
+	} else {
+		try {
+			tempDir = mkdtempSync("flare-ipc-");
+		} catch {
+			tempDir = null;
+		}
+	}
+
+	function spawn() {
+		if (compilerProcess) return compilerProcess;
+		if (!opts.compilerPath) return null;
+
+		const proc = spawnProcess(opts.compilerPath, ["--watch-json"], {
+			stdio: ["pipe", "pipe", "inherit"],
+		});
+
+		proc.on("exit", (_code) => {
+			compilerProcess = null;
+			setTimeout(() => {
+				if (opts.onRestart?.()) {
+					console.warn("[flare] Compiler restarted after exit");
+				}
+			}, 500);
+		});
+
+		let buffer = Buffer.alloc(0);
+		proc.stdout.on("data", (data) => {
+			buffer = Buffer.concat([buffer, data]);
+			while (buffer.length >= 4) {
+				const len = buffer.readUInt32BE(0);
+				if (buffer.length >= 4 + len) {
+					const payload = buffer.slice(4, 4 + len).toString();
+					buffer = buffer.slice(4 + len);
+					try {
+						const msg = JSON.parse(payload);
+						const entry = pending.get(msg.id);
+						if (entry) {
+							pending.delete(msg.id);
+							entry.resolve(msg);
+						}
+					} catch (_e) {}
+				} else break;
+			}
+		});
+
+		proc.on("error", () => {
+			compilerProcess = null;
+		});
+
+		compilerProcess = proc;
+		return proc;
+	}
+
+	function send(idVal, path, code, target) {
+		return new Promise((resolve, reject) => {
+			const timeout = setTimeout(() => {
+				pending.delete(idVal);
+				reject(new Error(`Compiler timeout for ${path}`));
+			}, 30000);
+
+			pending.set(idVal, {
+				resolve: (msg) => {
+					clearTimeout(timeout);
+					resolve(msg);
+				},
+				reject: (err) => {
+					clearTimeout(timeout);
+					reject(err);
+				},
+			});
+
+			const payload =
+				code.length > LARGE_FILE_THRESHOLD && tempDir
+					? {
+							id: idVal,
+							path,
+							code: null,
+							target,
+							codeFile: writeTempFile(code),
+						}
+					: { id: idVal, path, code, target };
+
+			const msg = JSON.stringify(payload);
+			const buf = Buffer.from(msg);
+			const lenBuf = Buffer.alloc(4);
+			lenBuf.writeUInt32BE(buf.length);
+			compilerProcess.stdin.write(lenBuf);
+			compilerProcess.stdin.write(buf);
+		});
+	}
+
+	function writeTempFile(content) {
+		try {
+			const p = join(
+				tempDir,
+				`req-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`,
+			);
+			writeFileSync(p, content);
+			return p;
+		} catch {
+			return null;
+		}
+	}
+
+	function cleanup() {
+		if (tempDir?.includes("flare-ipc-")) {
+			try {
+				for (const f of readdirSync(tempDir)) unlinkSync(join(tempDir, f));
+				rmdirSync(tempDir);
+			} catch {}
+		}
+	}
+
+	function getReqId() {
+		return ++reqId;
+	}
+
+	return { spawn, send, cleanup, getReqId };
+}

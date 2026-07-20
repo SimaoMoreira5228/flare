@@ -1,145 +1,19 @@
-import { spawn } from "node:child_process";
-import { existsSync, writeFileSync, unlinkSync, mkdtempSync } from "node:fs";
-import { resolve, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { generateManifest, generateServerModules } from "./manifest.js";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const LARGE_FILE_THRESHOLD = 51200;
-
-function findCompiler(optPath) {
-	if (optPath) return optPath;
-	const env = process.env.FLARE_COMPILER_PATH;
-	if (env) return env;
-	const root = resolve(__dirname, "../../..");
-	const candidates = [
-		`${root}/target/release/flare-dev`,
-		`${root}/target/debug/flare-dev`,
-	];
-	for (const path of candidates) {
-		if (existsSync(path)) return path;
-	}
-	return null;
-}
+import { join } from "node:path";
+import { generateManifest } from "./manifest.js";
+import { findCompiler, createCompilerClient } from "./compiler.js";
 
 const FLARE_EXTENSIONS = [".jsx", ".tsx", ".flare", ".md", ".remote.ts"];
 
 export default function flarePlugin(opts = {}) {
 	const compilerPath = findCompiler(opts.compilerPath);
-	const pending = new Map();
 	const STYLES = new Map();
-	let reqId = 0;
 	let config = null;
-	let tempDir = null;
-	let compilerProcess = null;
 
-	if (opts.tempDir) {
-		tempDir = opts.tempDir;
-	} else {
-		try {
-			tempDir = mkdtempSync("flare-ipc-");
-		} catch {
-			tempDir = null;
-		}
-	}
-
-	function spawnCompiler() {
-		if (compilerProcess) return compilerProcess;
-		if (!compilerPath) return null;
-
-		const proc = spawn(compilerPath, ["--watch-json"], {
-			stdio: ["pipe", "pipe", "inherit"],
-		});
-
-		proc.on("exit", (_code) => {
-			compilerProcess = null;
-			setTimeout(() => {
-				if (config?.command === "serve" && spawnCompiler()) {
-					console.warn("[flare] Compiler restarted after exit");
-				}
-			}, 500);
-		});
-
-		let buffer = Buffer.alloc(0);
-		proc.stdout.on("data", (data) => {
-			buffer = Buffer.concat([buffer, data]);
-			while (buffer.length >= 4) {
-				const len = buffer.readUInt32BE(0);
-				if (buffer.length >= 4 + len) {
-					const payload = buffer.slice(4, 4 + len).toString();
-					buffer = buffer.slice(4 + len);
-					try {
-						const msg = JSON.parse(payload);
-						const entry = pending.get(msg.id);
-						if (entry) {
-							pending.delete(msg.id);
-							entry.resolve(msg);
-						}
-					} catch (_e) {
-		
-					}
-				} else break;
-			}
-		});
-
-		proc.on("error", () => {
-			compilerProcess = null;
-		});
-
-		compilerProcess = proc;
-		return proc;
-	}
-
-	function sendRequest(idVal, path, code, target) {
-		return new Promise((resolve, reject) => {
-			const timeout = setTimeout(() => {
-				pending.delete(idVal);
-				reject(new Error(`Compiler timeout for ${path}`));
-			}, 30000);
-
-			pending.set(idVal, {
-				resolve: (msg) => {
-					clearTimeout(timeout);
-					resolve(msg);
-				},
-				reject: (err) => {
-					clearTimeout(timeout);
-					reject(err);
-				},
-			});
-
-			const payload =
-				code.length > LARGE_FILE_THRESHOLD && tempDir
-					? {
-							id: idVal,
-							path,
-							code: null,
-							target,
-							codeFile: writeTempFile(code),
-						}
-					: { id: idVal, path, code, target };
-
-			const msg = JSON.stringify(payload);
-			const buf = Buffer.from(msg);
-			const lenBuf = Buffer.alloc(4);
-			lenBuf.writeUInt32BE(buf.length);
-			compilerProcess.stdin.write(lenBuf);
-			compilerProcess.stdin.write(buf);
-		});
-	}
-
-	function writeTempFile(content) {
-		try {
-			const p = join(
-				tempDir,
-				`req-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`,
-			);
-			writeFileSync(p, content);
-			return p;
-		} catch {
-			return null;
-		}
-	}
+	const compiler = createCompilerClient({
+		compilerPath,
+		tempDir: opts.tempDir,
+		onRestart: () => config?.command === "serve",
+	});
 
 	return {
 		name: "@flare/vite-plugin",
@@ -150,24 +24,34 @@ export default function flarePlugin(opts = {}) {
 		},
 
 		buildStart() {
-			spawnCompiler();
+			compiler.spawn();
 		},
 
 		async buildEnd() {
-			if (tempDir?.includes("flare-ipc-")) {
-				try {
-					const { readdirSync, rmdirSync } = await import("node:fs");
-					for (const f of readdirSync(tempDir)) unlinkSync(join(tempDir, f));
-					rmdirSync(tempDir);
-				} catch {}
+			compiler.cleanup();
+		},
+
+		transformIndexHtml(html) {
+			if (html.includes('id="app"') || html.includes("id='app'")) return html;
+			const hasScript = /<script[^>]*src=["']\/src\/main\./.test(html);
+			if (hasScript) return html;
+
+			const appDiv = '<div id="app"></div>';
+			const entryScript = '<script type="module" src="/src/main.jsx"></script>';
+
+			let result = html;
+			if (!html.includes(appDiv)) {
+				result = result.replace("</body>", `  ${appDiv}\n</body>`);
 			}
+			if (!html.includes(entryScript)) {
+				result = result.replace("</head>", `  ${entryScript}\n</head>`);
+			}
+			return result;
 		},
 
 		resolveId(id) {
 			if (id.startsWith("\0virtual:flare-style:")) return id;
 			if (id === "virtual:flare-manifest") return "\0virtual:flare-manifest";
-			if (id === "virtual:flare-manifest-server")
-				return "\0virtual:flare-manifest-server";
 		},
 
 		load(id) {
@@ -181,19 +65,6 @@ export default function flarePlugin(opts = {}) {
     path: ${JSON.stringify(route.path)},
     kind: ${JSON.stringify(route.kind)},
     loadComponent: () => import(${JSON.stringify(route.file)}),
-  },\n`;
-				}
-				code += "];\n";
-				return code;
-			}
-			if (id === "\0virtual:flare-manifest-server") {
-				const routesDir = join(config.root, "src/routes");
-				const serverModules = generateServerModules(routesDir);
-				let code = "export const serverManifest = [\n";
-				for (const mod of serverModules) {
-					code += `  {
-    path: ${JSON.stringify(mod.path)},
-    loadServer: () => import(${JSON.stringify(mod.file)}),
   },\n`;
 				}
 				code += "];\n";
@@ -218,7 +89,7 @@ export default function flarePlugin(opts = {}) {
 				}
 			}
 
-			const proc = spawnCompiler();
+			const proc = compiler.spawn();
 			if (!proc) {
 				console.warn(`[flare] Compiler not found at ${compilerPath}`);
 				return {
@@ -227,8 +98,8 @@ export default function flarePlugin(opts = {}) {
 				};
 			}
 
-			const idVal = ++reqId;
-			const result = await sendRequest(idVal, id, code, target);
+			const idVal = compiler.getReqId();
+			const result = await compiler.send(idVal, id, code, target);
 
 			if (result.error) {
 				console.error(`[flare] Compile error for ${id}:`, result.error);

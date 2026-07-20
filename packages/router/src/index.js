@@ -46,30 +46,34 @@ function matchRoute(route, pathname) {
 }
 
 export class Router {
-	constructor(manifest = [], serverManifest = []) {
-		const serverMap = new Map();
-		for (const sm of serverManifest) {
-			serverMap.set(sm.path, sm.loadServer);
+	constructor(manifest = []) {
+		const errorRoutes = [];
+		const normalRoutes = [];
+
+		for (const route of manifest) {
+			const segments = segmentize(route.path);
+			const hasCatchAll =
+				segments.length > 0 && isCatchAll(segments[segments.length - 1]);
+			const enriched = {
+				...route,
+				segments,
+				hasCatchAll,
+				paramNames: segments
+					.filter((s) => s.startsWith(":"))
+					.map((s) => s.slice(1)),
+			};
+			if (route.kind === "error") {
+				errorRoutes.push(enriched);
+			} else {
+				normalRoutes.push(enriched);
+			}
 		}
-		this.routes = manifest
-			.map((route) => {
-				const segments = segmentize(route.path);
-				const hasCatchAll =
-					segments.length > 0 && isCatchAll(segments[segments.length - 1]);
-				return {
-					...route,
-					loadServer: serverMap.get(route.path) || null,
-					segments,
-					hasCatchAll,
-					paramNames: segments
-						.filter((s) => s.startsWith(":"))
-						.map((s) => s.slice(1)),
-				};
-			})
-			.sort((a, b) => {
-				if (a.hasCatchAll !== b.hasCatchAll) return a.hasCatchAll ? 1 : -1;
-				return b.segments.length - a.segments.length;
-			});
+
+		this.errorRoutes = errorRoutes;
+		this.routes = normalRoutes.sort((a, b) => {
+			if (a.hasCatchAll !== b.hasCatchAll) return a.hasCatchAll ? 1 : -1;
+			return b.segments.length - a.segments.length;
+		});
 	}
 
 	_matchRoute(pathname) {
@@ -89,19 +93,27 @@ export class Router {
 
 		return await Promise.all(
 			matches.map(async (m) => {
-				const [compMod, serverMod] = await Promise.all([
-					m.route.loadComponent(),
-					m.route.loadServer ? m.route.loadServer() : Promise.resolve({}),
-				]);
+				const compMod = await m.route.loadComponent();
 				return {
 					component: compMod.default || compMod.Component,
-					load: serverMod.load || null,
-					actions: serverMod.actions || null,
 					params: m.params,
 					route: m.route,
 				};
 			}),
 		);
+	}
+
+	async resolveError(pathname) {
+		const parts = pathname.split("/").filter(Boolean);
+		for (let i = parts.length; i >= 0; i--) {
+			const prefix = `/${parts.slice(0, i).join("/")}`;
+			const match = this.errorRoutes.find((r) => r.path === prefix.replace(/\/$/, "") || (prefix === "/" && r.path === "/"));
+			if (match) {
+				const compMod = await match.loadComponent();
+				return compMod.default || compMod.Component;
+			}
+		}
+		return null;
 	}
 
 	prefetch(pathname) {
@@ -110,7 +122,6 @@ export class Router {
 
 		for (const m of matches) {
 			m.route.loadComponent();
-			if (m.route.loadServer) m.route.loadServer();
 		}
 	}
 }

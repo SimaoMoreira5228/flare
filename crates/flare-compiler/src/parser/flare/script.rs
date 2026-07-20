@@ -17,36 +17,6 @@ fn strip_arrow(body: &str) -> String {
 	body.to_string()
 }
 
-pub fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
-	parser.advance();
-	for _ in 0..6 {
-		parser.advance();
-	}
-	parser.skip_ws();
-
-	while parser.peek() == Some(' ') || parser.peek() == Some('\t') {
-		parser.advance();
-	}
-	if parser.peek() == Some('l') {
-		while parser.peek() != Some('>') && parser.peek().is_some() {
-			parser.advance();
-		}
-	}
-	parser.expect_char('>')?;
-
-	parse_declarations(parser)?;
-
-	while parser.starts_with("</") {
-		while parser.peek().is_some() && parser.peek() != Some('>') {
-			parser.advance();
-		}
-		if parser.peek() == Some('>') {
-			parser.advance();
-		}
-	}
-	Ok(())
-}
-
 pub fn parse_declarations(parser: &mut FlParser) -> Result<()> {
 	loop {
 		parser.skip_ws();

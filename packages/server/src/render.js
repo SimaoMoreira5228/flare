@@ -10,11 +10,12 @@ function escapeHtml(str) {
 		.replace(/'/g, "&#39;");
 }
 
+function randomId() {
+	return crypto.randomUUID();
+}
+
 function autoNonce() {
-	if (typeof crypto !== "undefined" && crypto.randomUUID) {
-		return crypto.randomUUID();
-	}
-	return Date.now().toString(36) + Math.random().toString(36).slice(2);
+	return randomId();
 }
 
 function getDeferredInline(nonce) {
@@ -101,9 +102,7 @@ export function renderPage(Component, props = {}, opts = {}) {
 							const json = JSON.stringify({ key, data: chunk });
 							controller.enqueue(new TextEncoder().encode(`${json}\n`));
 						}
-					} catch {
-
-					}
+					} catch {}
 					controller.enqueue(new TextEncoder().encode(`</script>`));
 				}
 			}
@@ -112,13 +111,18 @@ export function renderPage(Component, props = {}, opts = {}) {
 	});
 }
 
+function buildCsp(nonce) {
+	return `script-src 'strict-dynamic' 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`;
+}
+
 export function htmlDocument(bodyStream, opts = {}) {
 	const { viewTransition = true, nonce = "" } = opts;
+	const csp = opts.csp !== false ? buildCsp(nonce) : null;
 	const head = opts.head || { title: "Flare App", meta: [], links: [] };
 	const title = head.title || "Flare App";
 	const encoder = new TextEncoder();
 	const n = nonce ? ` nonce="${nonce}"` : "";
-	const csrf = opts.csrf || autoNonce();
+	const csrf = opts.csrf || randomId();
 
 	const transitionInline = viewTransition
 		? `<script${n}>
@@ -164,6 +168,7 @@ ${metaHtml}
 ${linksHtml}
 <meta name="view-transition" content="same-origin">
 <meta name="flare-csrf" content="${csrf}">
+${csp ? `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">` : ""}
 ${transitionInline}
 ${getDeferredInline(nonce)}
 <script${n}>window.__flare_csrf = "${csrf}";</script>

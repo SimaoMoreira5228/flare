@@ -18,14 +18,11 @@ pub fn parse_md(source: &str) -> Result<ComponentIR> {
 			pos: 0,
 			chars: s.chars().collect(),
 		};
-		if s.trim().starts_with("<script")
-			&& let Some(start) = s.find('>')
-		{
+		if let Some(start) = s.find('>') {
 			parser.pos = start + 1;
 		}
 
-		parser.pos = 0;
-		flare::script::parse_script_block(&mut parser, &s)?;
+		flare::script::parse_declarations(&mut parser)?;
 		lowerer = parser.lowerer;
 	}
 
@@ -38,7 +35,11 @@ pub fn parse_md(source: &str) -> Result<ComponentIR> {
 			css.hash(&mut hasher);
 			let hash = format!("md-{:x}", hasher.finish());
 
-			lowerer.styles.push(ScopedStyle { hash, css });
+			lowerer.styles.push(ScopedStyle {
+				hash,
+				css,
+				global: false,
+			});
 		}
 	}
 

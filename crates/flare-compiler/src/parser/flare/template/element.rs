@@ -28,7 +28,10 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 						props,
 						children: Vec::new(),
 						client_directive,
-						span: Span { start: start_pos, end: parser.pos },
+						span: Span {
+							start: start_pos,
+							end: parser.pos,
+						},
 					})
 				} else {
 					IRNode::Element(ElementNode {
@@ -37,7 +40,10 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 						attrs,
 						children: Vec::new(),
 						is_static: true,
-						span: Span { start: start_pos, end: parser.pos },
+						span: Span {
+							start: start_pos,
+							end: parser.pos,
+						},
 					})
 				};
 				push_node(parser, parent_children, node);
@@ -50,7 +56,10 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 			Some(c) if c.is_alphanumeric() || c == '_' || c == '$' || c == '@' => {
 				parse_attr_or_directive(parser, &mut attrs, &mut props, &mut client_directive, is_component);
 			}
-			_ => miette::bail!("Unexpected char in attrs: {:?}", parser.peek()),
+			_ => {
+				let msg = format!("Unexpected char in attrs: {:?}", parser.peek());
+				return Err(crate::parser::error::unexpected(&parser.lowerer.source, parser.pos, &msg).into());
+			}
 		}
 	}
 
@@ -75,7 +84,10 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 			props,
 			children,
 			client_directive,
-			span: Span { start: start_pos, end: parser.pos },
+			span: Span {
+				start: start_pos,
+				end: parser.pos,
+			},
 		})
 	} else {
 		let is_static = children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
@@ -85,7 +97,10 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 			attrs,
 			children,
 			is_static,
-			span: Span { start: start_pos, end: parser.pos },
+			span: Span {
+				start: start_pos,
+				end: parser.pos,
+			},
 		})
 	};
 	push_node(parser, parent_children, node);
@@ -112,11 +127,7 @@ pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Resu
 	parse_children_internal(parser, children, false)
 }
 
-pub fn parse_children_internal(
-	parser: &mut FlParser,
-	children: &mut Vec<IRNode>,
-	in_block: bool,
-) -> Result<()> {
+pub fn parse_children_internal(parser: &mut FlParser, children: &mut Vec<IRNode>, in_block: bool) -> Result<()> {
 	loop {
 		parser.skip_ws();
 		match parser.peek() {
@@ -215,22 +226,30 @@ pub fn parse_children_internal(
 			Some('}') if in_block => return Ok(()),
 			Some(_) => {
 				if peek_is_keyword(parser, "if") {
-					for _ in 0..2 { parser.advance(); }
+					for _ in 0..2 {
+						parser.advance();
+					}
 					super::block::parse_if_statement(parser, Some(&mut *children))?;
 					continue;
 				}
 				if peek_is_keyword(parser, "for") {
-					for _ in 0..3 { parser.advance(); }
+					for _ in 0..3 {
+						parser.advance();
+					}
 					super::block::parse_for_statement(parser, Some(&mut *children))?;
 					continue;
 				}
 				if peek_is_keyword(parser, "while") {
-					for _ in 0..5 { parser.advance(); }
+					for _ in 0..5 {
+						parser.advance();
+					}
 					super::block::parse_while_statement(parser, Some(&mut *children))?;
 					continue;
 				}
 				if peek_is_keyword(parser, "switch") {
-					for _ in 0..6 { parser.advance(); }
+					for _ in 0..6 {
+						parser.advance();
+					}
 					super::block::parse_switch_statement(parser, Some(&mut *children))?;
 					continue;
 				}

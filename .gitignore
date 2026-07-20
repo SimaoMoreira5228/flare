@@ -1,3 +1,7 @@
 /target
+/packages/compiler-wasm/flare_compiler_bg.wasm
+/packages/compiler-wasm/flare_compiler_bg.wasm.d.ts
+/packages/compiler-wasm/flare_compiler.d.ts
+/packages/compiler-wasm/flare_compiler.js
 /local
 node_modules

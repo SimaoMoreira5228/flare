@@ -4,6 +4,7 @@
 	"private": true,
 	"scripts": {
 		"build": "pnpm -r build",
+		"build:wasm": "bash scripts/build-wasm.sh",
 		"dev": "pnpm -r dev",
 		"test": "pnpm -r test",
 		"format": "biome format --write",

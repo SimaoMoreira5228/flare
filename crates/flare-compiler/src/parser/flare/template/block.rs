@@ -2,7 +2,7 @@ use super::super::FlParser;
 use crate::ir::*;
 use crate::parser::lex;
 
-pub(super) fn parse_if_statement(
+pub(crate) fn parse_if_statement(
 	parser: &mut FlParser,
 	parent_children: Option<&mut Vec<IRNode>>,
 ) -> Result<(), miette::Report> {
@@ -87,7 +87,7 @@ pub(super) fn parse_if_statement(
 	Ok(())
 }
 
-pub(super) fn parse_for_statement(
+pub(crate) fn parse_for_statement(
 	parser: &mut FlParser,
 	parent_children: Option<&mut Vec<IRNode>>,
 ) -> Result<(), miette::Report> {
@@ -96,7 +96,11 @@ pub(super) fn parse_for_statement(
 	parser.expect_char('(')?;
 	parser.skip_ws();
 	let mut item_name = String::new();
-	while parser.peek().map(|c| c.is_alphanumeric() || c == '_' || c == '$').unwrap_or(false) {
+	while parser
+		.peek()
+		.map(|c| c.is_alphanumeric() || c == '_' || c == '$')
+		.unwrap_or(false)
+	{
 		item_name.push(parser.advance().unwrap());
 	}
 	parser.skip_ws();
@@ -105,7 +109,11 @@ pub(super) fn parse_for_statement(
 		parser.advance();
 		parser.skip_ws();
 		let mut idx = String::new();
-		while parser.peek().map(|c| c.is_alphanumeric() || c == '_' || c == '$').unwrap_or(false) {
+		while parser
+			.peek()
+			.map(|c| c.is_alphanumeric() || c == '_' || c == '$')
+			.unwrap_or(false)
+		{
 			idx.push(parser.advance().unwrap());
 		}
 		index_name = Some(idx);
@@ -159,7 +167,7 @@ pub(super) fn parse_for_statement(
 	Ok(())
 }
 
-pub(super) fn parse_while_statement(
+pub(crate) fn parse_while_statement(
 	parser: &mut FlParser,
 	parent_children: Option<&mut Vec<IRNode>>,
 ) -> Result<(), miette::Report> {
@@ -206,7 +214,7 @@ pub(super) fn parse_while_statement(
 	Ok(())
 }
 
-pub(super) fn parse_switch_statement(
+pub(crate) fn parse_switch_statement(
 	parser: &mut FlParser,
 	parent_children: Option<&mut Vec<IRNode>>,
 ) -> Result<(), miette::Report> {
@@ -264,10 +272,7 @@ pub(super) fn parse_switch_statement(
 				parser.skip_ws();
 				let mut body = Vec::new();
 				super::element::parse_children_internal(parser, &mut body, true)?;
-				cases.push(SwitchCase {
-					value: None,
-					body,
-				});
+				cases.push(SwitchCase { value: None, body });
 			}
 			_ => {
 				parser.pos = saved;

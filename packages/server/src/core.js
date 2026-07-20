@@ -13,11 +13,11 @@ export class FlareError extends Error {
 }
 
 export class FlareServer {
-	constructor(manifest, serverManifest) {
-		this.router = new Router(manifest, serverManifest);
+	constructor(manifest) {
+		this.router = new Router(manifest);
 	}
 
-	async handle(request, platform = {}) {
+	async handle(request, _platform = {}) {
 		const url = new URL(request.url);
 		const pathname = url.pathname;
 
@@ -31,49 +31,54 @@ export class FlareServer {
 			if (res) return res;
 		}
 
+		const partial = request.headers.get("X-Flare-Navigate") === "1";
 		const matches = await this.router.resolve(pathname);
 		if (matches) {
-			return await this.renderMatches(matches, pathname, platform, {
-				partial: request.headers.get("X-Flare-Navigate") === "1",
-			});
+			return await this.renderMatches(matches, pathname, { partial });
 		}
 
-		return new Response("Not Found", { status: 404 });
+		return await this.renderError(new FlareError(404, "Not Found"), pathname, { partial });
 	}
 
-	async renderMatches(matches, pathname, platform, opts = {}) {
+	async renderMatches(matches, pathname, opts = {}) {
 		setHeadContext({ title: null, meta: [], links: [] });
 
-		const results = await Promise.allSettled(
-			matches.map(async (m) => {
-				if (m.load) {
-					return await m.load({ params: m.params, platform });
-				}
-				return null;
-			}),
-		);
-
 		let tree = null;
-		let errorStatus = 200;
-		for (let i = matches.length - 1; i >= 0; i--) {
-			const m = matches[i];
-			const r = results[i];
-			let data = {};
-			let error = null;
-			if (r.status === "fulfilled") {
-				data = r.value || {};
-			} else {
-				error = {
-					message: r.reason?.message || "Load failed",
-					status: r.reason?.status || 500,
-				};
-				if (errorStatus === 200) errorStatus = error.status;
+		try {
+			for (let i = matches.length - 1; i >= 0; i--) {
+				const m = matches[i];
+				tree = m.component({ ...m.params, children: tree });
 			}
-			const props = { ...m.params, ...data, error, children: tree };
-			tree = m.component(props);
+		} catch (err) {
+			return await this.renderError(err, pathname, opts);
 		}
 
+		return this.emitHtml(tree, opts);
+	}
+
+	async renderError(err, pathname, opts = {}) {
+		const status = err instanceof FlareError ? err.status : 500;
+		setHeadContext({ title: null, meta: [], links: [] });
+
+		try {
+			const ErrorComp = await this.router.resolveError(pathname);
+			if (ErrorComp) {
+				const tree = ErrorComp({
+					error: { message: err.message, status },
+					children: null,
+				});
+				return this.emitHtml(tree, { ...opts, status });
+			}
+		} catch (_e) {
+			// Error page itself threw — fall through to plain text
+		}
+
+		return new Response(err.message || "Internal Server Error", { status });
+	}
+
+	emitHtml(tree, opts = {}) {
 		const headCtx = getHeadContext();
+		const status = opts.status || 200;
 
 		if (opts.partial) {
 			const bodyStream = renderComponent(() => tree, {});
@@ -83,17 +88,14 @@ export class FlareServer {
 				"X-Flare-Meta": JSON.stringify(headCtx?.meta || []),
 				"X-Flare-Links": JSON.stringify(headCtx?.links || []),
 			};
-			return new Response(bodyStream, {
-				status: errorStatus,
-				headers,
-			});
+			return new Response(bodyStream, { status, headers });
 		}
 
-		const bodyStream = renderPage(() => tree, { head: headCtx });
-		const docStream = htmlDocument(bodyStream, { head: headCtx });
-
+		const nonce = crypto.randomUUID();
+		const bodyStream = renderPage(() => tree, { head: headCtx, nonce });
+		const docStream = htmlDocument(bodyStream, { head: headCtx, nonce });
 		return new Response(docStream, {
-			status: errorStatus,
+			status,
 			headers: { "Content-Type": "text/html" },
 		});
 	}

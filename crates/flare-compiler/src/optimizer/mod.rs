@@ -34,10 +34,59 @@ fn optimize_impl(component: &mut ComponentIR, signal_readers: &HashMap<NodeId, V
 	eliminate_dead_signals(component, signal_readers);
 	collapse_adjacent_text(component);
 	eliminate_dead_effects(component);
+	mark_hoistable_nodes(&mut component.root);
 }
 
 fn eliminate_dead_effects(component: &mut ComponentIR) {
 	component.effects.retain(|e| !e.body.trim().is_empty());
+}
+
+fn mark_hoistable_nodes(nodes: &mut [IRNode]) {
+	for node in nodes.iter_mut() {
+		match node {
+			IRNode::Element(el) => {
+				mark_hoistable_nodes(&mut el.children);
+				if el.is_static {
+					continue;
+				}
+				let attrs_static = el
+					.attrs
+					.iter()
+					.all(|a| !matches!(a.value, AttrValue::Dynamic { .. } | AttrValue::Event { .. }));
+				if !attrs_static {
+					continue;
+				}
+				let children_static = el.children.iter().all(|c| match c {
+					IRNode::Text(_) | IRNode::UnsafeHtml(_) => true,
+					IRNode::Element(child_el) => child_el.is_static,
+					_ => false,
+				});
+				if children_static {
+					el.is_static = true;
+				}
+			}
+			IRNode::Component(c) => mark_hoistable_nodes(&mut c.children),
+			IRNode::Fragment(f) => mark_hoistable_nodes(&mut f.children),
+			IRNode::BlockIf(b) => {
+				mark_hoistable_nodes(&mut b.consequent);
+				mark_hoistable_nodes(&mut b.alternate);
+			}
+			IRNode::BlockEach(e) => mark_hoistable_nodes(&mut e.body),
+			IRNode::BlockAwait(a) => {
+				mark_hoistable_nodes(&mut a.pending);
+				mark_hoistable_nodes(&mut a.then_body);
+				mark_hoistable_nodes(&mut a.catch_body);
+			}
+			IRNode::BlockWhile(w) => mark_hoistable_nodes(&mut w.body),
+			IRNode::BlockSwitch(s) => {
+				for c in &mut s.cases {
+					mark_hoistable_nodes(&mut c.body);
+				}
+			}
+			IRNode::Slot(s) => mark_hoistable_nodes(&mut s.fallback),
+			_ => {}
+		}
+	}
 }
 
 fn eliminate_dead_signals(component: &mut ComponentIR, signal_readers: &HashMap<NodeId, Vec<NodeId>>) {

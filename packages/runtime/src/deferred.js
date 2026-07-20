@@ -16,9 +16,7 @@ export function initDeferredResolver() {
 					const { key, data } = JSON.parse(line);
 					window.__flare_deferred[key] = data;
 				}
-			} catch {
-
-			}
+			} catch {}
 			s.remove();
 		}
 	}

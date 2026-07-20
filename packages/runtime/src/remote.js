@@ -107,9 +107,7 @@ export function queryLive(schema, fn) {
 					if (line.startsWith("data: ")) {
 						try {
 							yield JSON.parse(line.slice(6));
-						} catch {
-	
-						}
+						} catch {}
 					}
 				}
 			}
@@ -146,7 +144,7 @@ export function command(schema, fn) {
 			return $error(data.error || "Request failed");
 		}
 
-		if (data && data._flareRedirect) {
+		if (data?._flareRedirect) {
 			if (typeof window.__flare_navigate === "function") {
 				window.__flare_navigate(data._flareRedirect);
 			} else {
@@ -195,7 +193,7 @@ export function form(schema, fn) {
 		if (!res.ok) {
 			return $error(data.error || "Request failed");
 		}
-		if (data && data._flareRedirect) {
+		if (data?._flareRedirect) {
 			if (typeof window.__flare_navigate === "function") {
 				window.__flare_navigate(data._flareRedirect);
 			} else {

@@ -1,0 +1,27 @@
+{
+	"name": "@flare/compiler-wasm",
+	"version": "0.1.0",
+	"description": "Flare compiler — WASM build for browser and edge runtimes",
+	"type": "module",
+	"main": "./index.js",
+	"types": "./index.d.ts",
+	"exports": {
+		".": {
+			"import": "./index.js",
+			"types": "./index.d.ts"
+		}
+	},
+	"files": [
+		"index.js",
+		"index.d.ts",
+		"flare_compiler_bg.wasm",
+		"flare_compiler_bg.wasm.d.ts"
+	],
+	"scripts": {
+		"build": "../../scripts/build-wasm.sh",
+		"prepublishOnly": "pnpm build"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}

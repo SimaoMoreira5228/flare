@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { $signal, $effect, root } from "../src/signals.js";
+import { $signal, $effect } from "../src/signals.js";
 
 function tick() {
 	return new Promise((resolve) => setTimeout(resolve, 0));

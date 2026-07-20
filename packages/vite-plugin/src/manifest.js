@@ -22,35 +22,6 @@ export function generateManifest(routesDir) {
 	return routes;
 }
 
-export function generateServerModules(routesDir) {
-	const modules = [];
-	const walk = (dir) => {
-		const files = readdirSync(dir);
-		for (const file of files) {
-			const fullPath = join(dir, file);
-			if (statSync(fullPath).isDirectory()) {
-				walk(fullPath);
-			} else if (file.startsWith("+page.server.")) {
-				const rel = relative(routesDir, fullPath);
-				const parts = rel.split(sep);
-				parts.pop();
-				const path = `/${parts
-					.join("/")
-					.replace(/\[\.\.\.([^\]]+)\]/g, ":$1*")
-					.replace(/\[([^\]]+)\]/g, ":$1")}`;
-				modules.push({
-					path: path === "//" ? "/" : path,
-					file: fullPath,
-				});
-			}
-		}
-	};
-	if (existsSync(routesDir)) {
-		walk(routesDir);
-	}
-	return modules;
-}
-
 function parseFile(routesDir, fullPath) {
 	const rel = relative(routesDir, fullPath);
 	const parts = rel.split(sep);
@@ -60,7 +31,12 @@ function parseFile(routesDir, fullPath) {
 		.replace(/\[\.\.\.([^\]]+)\]/g, ":$1*")
 		.replace(/\[([^\]]+)\]/g, ":$1")}`;
 
-	if (filename === "page.flare" || filename === "page.jsx" || filename === "page.tsx" || filename === "page.md") {
+	if (
+		filename === "page.flare" ||
+		filename === "page.jsx" ||
+		filename === "page.tsx" ||
+		filename === "page.md"
+	) {
 		return {
 			path: path === "//" ? "/" : path,
 			kind: "page",
@@ -68,10 +44,27 @@ function parseFile(routesDir, fullPath) {
 		};
 	}
 
-	if (filename === "layout.flare" || filename === "layout.jsx" || filename === "layout.tsx" || filename === "layout.md") {
+	if (
+		filename === "layout.flare" ||
+		filename === "layout.jsx" ||
+		filename === "layout.tsx" ||
+		filename === "layout.md"
+	) {
 		return {
 			path: path === "//" ? "/" : path,
 			kind: "layout",
+			file: fullPath,
+		};
+	}
+
+	if (
+		filename === "error.flare" ||
+		filename === "error.jsx" ||
+		filename === "error.tsx"
+	) {
+		return {
+			path: path === "//" ? "/" : path,
+			kind: "error",
 			file: fullPath,
 		};
 	}

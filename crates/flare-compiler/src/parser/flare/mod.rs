@@ -31,24 +31,116 @@ impl FlParser {
 			if self.pos >= self.chars.len() {
 				break;
 			}
-			if self.starts_with("<script") {
-				script::parse_script_block(self, source)?;
-			} else if self.starts_with("<style") {
+			if self.starts_with("<style") {
 				style::parse_style_block(self, source)?;
-			} else if self.starts_with("</") {
-				while self.peek().is_some() && self.peek() != Some('>') {
-					self.advance();
-				}
-				if self.peek() == Some('>') {
-					self.advance();
-				}
-			} else if self.starts_with("let ") || self.starts_with("const ") || self.starts_with("$effect") {
-				script::parse_declarations(self)?;
-			} else {
+			} else if self.peek() == Some('<') {
 				template::parse_template(self, source)?;
+			} else {
+				self.parse_js_statement(source)?;
 			}
 		}
 		Ok(self.lowerer.take_ir())
+	}
+
+	fn parse_js_statement(&mut self, _source: &str) -> Result<()> {
+		self.skip_ws();
+		if self.pos >= self.chars.len() {
+			return Ok(());
+		}
+
+		if self.starts_with("let ")
+			|| self.starts_with("const ")
+			|| self.starts_with("var ")
+			|| self.starts_with("$effect")
+			|| self.starts_with("flare_effect")
+		{
+			script::parse_declarations(self)?;
+			return Ok(());
+		}
+
+		if self.starts_with("import ") {
+			let start = self.pos;
+			while self.pos < self.chars.len() {
+				let c = self.chars[self.pos];
+				if c == ';' {
+					self.pos += 1;
+					break;
+				}
+				if c == '\n' || c == '\r' {
+					break;
+				}
+				self.pos += 1;
+			}
+			let stmt: String = self.chars[start..self.pos].iter().collect();
+			self.lowerer.imports.push(stmt.trim().trim_end_matches(';').to_string());
+			return Ok(());
+		}
+
+		let kw: String = (0..9).filter_map(|i| self.peek_nth(i)).collect();
+		match () {
+			_ if kw.starts_with("if ") || kw.starts_with("if(") => {
+				self.advance_n(2);
+				template::block::parse_if_statement(self, None)?;
+				Ok(())
+			}
+			_ if kw.starts_with("for ") || kw.starts_with("for(") => {
+				self.advance_n(3);
+				template::block::parse_for_statement(self, None)?;
+				Ok(())
+			}
+			_ if kw.starts_with("while ") || kw.starts_with("while(") => {
+				self.advance_n(5);
+				template::block::parse_while_statement(self, None)?;
+				Ok(())
+			}
+			_ if kw.starts_with("switch ") || kw.starts_with("switch(") => {
+				self.advance_n(6);
+				template::block::parse_switch_statement(self, None)?;
+				Ok(())
+			}
+			_ => {
+				let start = self.pos;
+				let mut depth = 0i32;
+				while self.pos < self.chars.len() {
+					let c = self.chars[self.pos];
+					match c {
+						';' if depth == 0 => {
+							self.pos += 1;
+							break;
+						}
+						'\n' | '\r' if depth == 0 => {
+							break;
+						}
+						'<' if depth == 0 => {
+							break;
+						}
+						'{' | '(' | '[' => {
+							depth += 1;
+							self.pos += 1;
+						}
+						'}' | ')' | ']' => {
+							depth -= 1;
+							self.pos += 1;
+						}
+						_ => {
+							self.pos += 1;
+						}
+					}
+				}
+				let stmt: String = self.chars[start..self.pos].iter().collect();
+				let trimmed = stmt.trim().trim_end_matches(';').to_string();
+				if !trimmed.is_empty() {
+					self.lowerer.raw_js.push(trimmed);
+				}
+				Ok(())
+			}
+		}
+	}
+
+	fn advance_n(&mut self, n: usize) {
+		for _ in 0..n {
+			self.advance();
+		}
 	}
 
 	fn peek(&self) -> Option<char> {
@@ -72,7 +164,18 @@ impl FlParser {
 	}
 
 	fn expect_char(&mut self, expected: char) -> Result<()> {
-		lex::expect_char(&self.chars, &mut self.pos, expected)
+		lex::skip_ws(&self.chars, &mut self.pos);
+		match lex::advance(&self.chars, &mut self.pos) {
+			Some(c) if c == expected => Ok(()),
+			Some(c) => {
+				let pos = self.pos - 1;
+				Err(crate::parser::error::expected_char(&self.lowerer.source, pos, expected, c))?
+			}
+			None => {
+				let pos = self.pos;
+				Err(crate::parser::error::expected_eof(&self.lowerer.source, pos, expected))?
+			}
+		}
 	}
 
 	fn read_ident(&mut self) -> String {
