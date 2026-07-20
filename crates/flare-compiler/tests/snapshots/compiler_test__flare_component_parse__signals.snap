@@ -1,0 +1,11 @@
+---
+source: crates/flare-compiler/tests/compiler_test.rs
+expression: "&ir.signals"
+---
+[
+  {
+    "id": 1,
+    "name": "count",
+    "initial_value": "0"
+  }
+]

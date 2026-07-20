@@ -58,13 +58,13 @@ async function preview() {
 
 async function createProject(args) {
 	const name = args.find((a) => !a.startsWith("--"));
-	const useFl = args.includes("--fl");
+	const useFlare = args.includes("--flare");
 	const useTs = args.includes("--ts");
 	const adapter = parseAdapter(args);
 
 	if (!name) {
 		console.error(
-			"Usage: flare create <project-name> [--fl] [--ts] [--adapter=node|cloudflare]",
+			"Usage: flare create <project-name> [--flare] [--ts] [--adapter=node|cloudflare]",
 		);
 		process.exit(1);
 	}
@@ -80,7 +80,7 @@ async function createProject(args) {
 	mkdirSync(join(dir, "public"), { recursive: true });
 
 	const _ext = useTs ? "ts" : "js";
-	const pageExt = useFl ? "fl" : `jsx`;
+	const pageExt = useFlare ? "flare" : `jsx`;
 
 	writeFileSync(
 		join(dir, "package.json"),
@@ -119,26 +119,24 @@ export default defineConfig({
 })`.trimStart(),
 	);
 
-	if (useFl) {
+	if (useFlare) {
 		writeFileSync(
-			join(dir, `src/routes/+page.${pageExt}`),
+			join(dir, `src/routes/page.${pageExt}`),
 			`
-<script>
-  let count = $signal(0)
-  let doubled = $derived(() => count() * 2)
-</script>
+let count = $signal(0)
+let doubled = $derived(() => count() * 2)
 
 <div>
   <h1>Welcome to Flare</h1>
   <p>Count: {count()} — Doubled: {doubled()}</p>
-  <button on:click={() => count.set(count() + 1)}>
+  <button @click={() => count.set(count() + 1)}>
     +1
   </button>
 </div>`.trimStart(),
 		);
 	} else {
 		writeFileSync(
-			join(dir, `src/routes/+page.${pageExt}`),
+			join(dir, `src/routes/page.${pageExt}`),
 			`
 export default function Home() {
   const count = $signal(0)
@@ -175,14 +173,14 @@ export default function Home() {
 		join(dir, "src/main.jsx"),
 		`
 import { mount } from '@flare/runtime'
-import Home from './routes/+page.${pageExt}'
+import Home from './routes/page.${pageExt}'
 
 mount(Home, '#app')`.trimStart(),
 	);
 
 	console.log(`\nCreated Flare project: ${name}`);
 	console.log(
-		`  Format: ${useFl ? ".fl" : "JSX"}${useTs ? " + TypeScript" : ""}`,
+		`  Format: ${useFlare ? ".flare" : "JSX"}${useTs ? " + TypeScript" : ""}`,
 	);
 	console.log(`  Adapter: ${adapter}`);
 	console.log(`  cd ${name}`);

@@ -50,6 +50,53 @@ export function $await(
 	return Array.isArray(nodes) ? nodes : [nodes];
 }
 
+import { Result, $ok, $error } from "./result.js";
+
+export function $await(promiseFn) {
+	let value = undefined;
+	const read = () => value;
+	read.set = (v) => { value = v; };
+	const p = typeof promiseFn === "function" ? promiseFn() : promiseFn;
+	Promise.resolve(p).then(
+		(v) => { value = Result.ok(v); },
+		(e) => { value = Result.error(e); },
+	);
+	return read;
+}
+
+$await.all = function (...fns) {
+	const signals = fns.map(() => {
+		const read = () => undefined;
+		read.set = (v) => {};
+		return read;
+	});
+	const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
+	Promise.all(ps).then(
+		(vs) => vs.forEach((v, i) => signals[i].set(Result.ok(v))),
+		(e) => signals.forEach((s) => s.set(Result.error(e))),
+	);
+	return signals;
+};
+
+$await.settled = function (...fns) {
+	const signals = fns.map(() => {
+		const read = () => undefined;
+		read.set = (v) => {};
+		return read;
+	});
+	const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
+	Promise.allSettled(ps).then((results) => {
+		results.forEach((r, i) => {
+			signals[i].set(
+				r.status === "fulfilled"
+					? Result.ok(r.value)
+					: Result.error(r.reason),
+			);
+		});
+	});
+	return signals;
+};
+
 export function $head() {}
 
 export function renderComponent(fn, props) {

@@ -22,7 +22,7 @@ function findCompiler(optPath) {
 	return null;
 }
 
-const FLARE_EXTENSIONS = [".jsx", ".tsx", ".fl", ".md", ".remote.ts"];
+const FLARE_EXTENSIONS = [".jsx", ".tsx", ".flare", ".md", ".remote.ts"];
 
 export default function flarePlugin(opts = {}) {
 	const compilerPath = findCompiler(opts.compilerPath);
@@ -76,7 +76,7 @@ export default function flarePlugin(opts = {}) {
 							entry.resolve(msg);
 						}
 					} catch (_e) {
-						/* skip non-JSON output */
+		
 					}
 				} else break;
 			}

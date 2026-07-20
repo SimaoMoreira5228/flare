@@ -1,7 +1,3 @@
-// Schema validation supports the Standard Schema spec (~standard) natively.
-// For libraries that haven't migrated yet (e.g. Zod), we gracefully fallback
-// to .safeParse() and .parse().
-
 const handlers = new Map();
 
 let _refreshCtx = null;

@@ -8,13 +8,7 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 	let start_pos = parser.pos;
 	parser.expect_char('<')?;
 	parser.skip_ws();
-	if parser.peek() == Some('{') && parser.peek_nth(1) == Some('#') {
-		return super::block::parse_block(parser, parent_children);
-	}
 	let tag = super::read_tag_name(parser);
-	if tag == "slot" || tag == "Slot" {
-		return parse_slot(parser, parent_children);
-	}
 	let is_component = tag.chars().next().is_some_and(|c| c.is_uppercase());
 	let mut attrs = Vec::new();
 	let mut props = Vec::new();
@@ -34,10 +28,7 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 						props,
 						children: Vec::new(),
 						client_directive,
-						span: Span {
-							start: start_pos,
-							end: parser.pos,
-						},
+						span: Span { start: start_pos, end: parser.pos },
 					})
 				} else {
 					IRNode::Element(ElementNode {
@@ -46,20 +37,17 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 						attrs,
 						children: Vec::new(),
 						is_static: true,
-						span: Span {
-							start: start_pos,
-							end: parser.pos,
-						},
+						span: Span { start: start_pos, end: parser.pos },
 					})
 				};
-				super::push_node(parser, parent_children, node);
+				push_node(parser, parent_children, node);
 				return Ok(());
 			}
 			Some('>') => {
 				parser.advance();
 				break;
 			}
-			Some(c) if c.is_alphanumeric() || c == '_' || c == '$' => {
+			Some(c) if c.is_alphanumeric() || c == '_' || c == '$' || c == '@' => {
 				parse_attr_or_directive(parser, &mut attrs, &mut props, &mut client_directive, is_component);
 			}
 			_ => miette::bail!("Unexpected char in attrs: {:?}", parser.peek()),
@@ -87,10 +75,7 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 			props,
 			children,
 			client_directive,
-			span: Span {
-				start: start_pos,
-				end: parser.pos,
-			},
+			span: Span { start: start_pos, end: parser.pos },
 		})
 	} else {
 		let is_static = children.is_empty() && attrs.iter().all(|a| matches!(a.value, AttrValue::Static(_)));
@@ -100,74 +85,46 @@ pub fn parse_element(parser: &mut FlParser, parent_children: Option<&mut Vec<IRN
 			attrs,
 			children,
 			is_static,
-			span: Span {
-				start: start_pos,
-				end: parser.pos,
-			},
+			span: Span { start: start_pos, end: parser.pos },
 		})
 	};
-	super::push_node(parser, parent_children, node);
+	push_node(parser, parent_children, node);
 	Ok(())
 }
 
-fn parse_slot(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>) -> Result<()> {
-	let start_pos = parser.pos;
-	let id = parser.lowerer.next_id();
-	parser.skip_ws();
-	let mut slot_name = None;
-	while parser.peek().is_some() && parser.peek() != Some('>') && parser.peek() != Some('/') {
-		parser.skip_ws();
-		let attr = parser.read_ident();
-		parser.skip_ws();
-		if parser.peek() == Some('=') {
-			parser.advance();
-			parser.skip_ws();
-			let val = super::read_attr_value(parser);
-			if attr == "name" {
-				slot_name = Some(val);
-			}
-		}
+fn peek_is_keyword(parser: &FlParser, keyword: &str) -> bool {
+	let prefix: String = (0..keyword.len()).filter_map(|i| parser.peek_nth(i)).collect();
+	if prefix != keyword {
+		return false;
 	}
-	if parser.peek() == Some('/') {
-		parser.advance();
+	let next = parser.peek_nth(keyword.len());
+	matches!(next, Some('(') | Some(' ') | Some('\t') | Some('\n') | Some('\r'))
+}
+
+fn push_node(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>, node: IRNode) {
+	match parent_children {
+		Some(children) => children.push(node),
+		None => parser.lowerer.root.push(node),
 	}
-	parser.expect_char('>')?;
-	super::push_node(
-		parser,
-		parent_children,
-		IRNode::Slot(SlotNode {
-			id,
-			name: slot_name,
-			fallback: Vec::new(),
-			span: Span {
-				start: start_pos,
-				end: parser.pos,
-			},
-		}),
-	);
-	Ok(())
 }
 
 pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Result<()> {
+	parse_children_internal(parser, children, false)
+}
+
+pub fn parse_children_internal(
+	parser: &mut FlParser,
+	children: &mut Vec<IRNode>,
+	in_block: bool,
+) -> Result<()> {
 	loop {
 		parser.skip_ws();
 		match parser.peek() {
 			Some('<') if parser.peek_nth(1) == Some('/') => return Ok(()),
-			Some('<') if parser.peek_nth(1) == Some('{') => {
-				parser.advance();
-				super::block::parse_block(parser, Some(children))?;
-			}
 			Some('<') => {
-				parse_element(parser, Some(children))?;
+				parse_element(parser, Some(&mut *children))?;
 			}
 			Some('{') => {
-				if parser.peek_nth(1) == Some('#') {
-					super::block::parse_block(parser, Some(children))?;
-					continue;
-				}
-				if parser.peek_nth(1) == Some(':') || parser.peek_nth(1) == Some('/') {
-					return Ok(());
-				}
 				if parser.peek_nth(1) == Some('@') {
 					parser.advance();
 					parser.advance();
@@ -192,8 +149,9 @@ pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Resu
 						}
 						let trimmed = expr.trim().to_string();
 						if !trimmed.is_empty() {
+							let id = parser.lowerer.next_id();
 							children.push(IRNode::UnsafeHtml(UnsafeHtmlNode {
-								id: parser.lowerer.next_id(),
+								id,
 								expression: trimmed,
 								span: Span {
 									start: parser.pos - expr.len() - 7,
@@ -201,7 +159,6 @@ pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Resu
 								},
 							}));
 						}
-						continue;
 					}
 					continue;
 				}
@@ -232,22 +189,57 @@ pub fn parse_children(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Resu
 				}
 				let trimmed = expr.trim().to_string();
 				if !trimmed.is_empty() {
-					children.push(IRNode::ReactiveText(ReactiveTextNode {
-						id: parser.lowerer.next_id(),
-						expression: trimmed,
-						span: Span {
-							start: parser.pos - expr.len() - 2,
-							end: parser.pos,
-						},
-					}));
+					let id = parser.lowerer.next_id();
+					if trimmed == "children" {
+						children.push(IRNode::Slot(SlotNode {
+							id,
+							name: None,
+							fallback: Vec::new(),
+							span: Span {
+								start: parser.pos - expr.len() - 2,
+								end: parser.pos,
+							},
+						}));
+					} else {
+						children.push(IRNode::ReactiveText(ReactiveTextNode {
+							id,
+							expression: trimmed,
+							span: Span {
+								start: parser.pos - expr.len() - 2,
+								end: parser.pos,
+							},
+						}));
+					}
 				}
 			}
+			Some('}') if in_block => return Ok(()),
 			Some(_) => {
+				if peek_is_keyword(parser, "if") {
+					for _ in 0..2 { parser.advance(); }
+					super::block::parse_if_statement(parser, Some(&mut *children))?;
+					continue;
+				}
+				if peek_is_keyword(parser, "for") {
+					for _ in 0..3 { parser.advance(); }
+					super::block::parse_for_statement(parser, Some(&mut *children))?;
+					continue;
+				}
+				if peek_is_keyword(parser, "while") {
+					for _ in 0..5 { parser.advance(); }
+					super::block::parse_while_statement(parser, Some(&mut *children))?;
+					continue;
+				}
+				if peek_is_keyword(parser, "switch") {
+					for _ in 0..6 { parser.advance(); }
+					super::block::parse_switch_statement(parser, Some(&mut *children))?;
+					continue;
+				}
 				let start = parser.pos;
 				let text = super::read_text(parser).trim().to_string();
 				if !text.is_empty() {
+					let id = parser.lowerer.next_id();
 					children.push(IRNode::Text(TextNode {
-						id: parser.lowerer.next_id(),
+						id,
 						value: text,
 						span: Span { start, end: parser.pos },
 					}));

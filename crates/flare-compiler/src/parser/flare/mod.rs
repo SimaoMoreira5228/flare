@@ -8,7 +8,7 @@ use crate::ir::*;
 use crate::parser::jsx::lower::JsxLower;
 use crate::parser::lex;
 
-pub fn parse_fl(source: &str) -> Result<ComponentIR> {
+pub fn parse_flare(source: &str) -> Result<ComponentIR> {
 	let lowerer = JsxLower::new(source);
 	let mut p = FlParser {
 		lowerer,
@@ -42,10 +42,10 @@ impl FlParser {
 				if self.peek() == Some('>') {
 					self.advance();
 				}
-			} else if self.peek() == Some('<') || self.peek() == Some('{') {
-				template::parse_template(self, source)?;
+			} else if self.starts_with("let ") || self.starts_with("const ") || self.starts_with("$effect") {
+				script::parse_declarations(self)?;
 			} else {
-				break;
+				template::parse_template(self, source)?;
 			}
 		}
 		Ok(self.lowerer.take_ir())

@@ -5,6 +5,7 @@ pub struct JsxLower {
 	pub signals: Vec<SignalDecl>,
 	pub derived: Vec<DerivedDecl>,
 	pub effects: Vec<EffectDecl>,
+	pub awaits: Vec<AwaitDecl>,
 	pub styles: Vec<ScopedStyle>,
 	pub next_id: NodeId,
 	pub source: String,
@@ -17,6 +18,7 @@ impl JsxLower {
 			signals: Vec::new(),
 			derived: Vec::new(),
 			effects: Vec::new(),
+			awaits: Vec::new(),
 			styles: Vec::new(),
 			next_id: 1,
 			source: source.to_string(),
@@ -36,6 +38,7 @@ impl JsxLower {
 			signals: self.signals,
 			derived: self.derived,
 			effects: self.effects,
+			awaits: self.awaits,
 			styles: self.styles,
 		}
 	}
@@ -47,6 +50,7 @@ impl JsxLower {
 			signals: std::mem::take(&mut self.signals),
 			derived: std::mem::take(&mut self.derived),
 			effects: std::mem::take(&mut self.effects),
+			awaits: std::mem::take(&mut self.awaits),
 			styles: std::mem::take(&mut self.styles),
 		}
 	}

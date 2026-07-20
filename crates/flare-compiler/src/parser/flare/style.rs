@@ -11,17 +11,7 @@ pub(super) fn parse_style_block(parser: &mut FlParser, _source: &str) -> Result<
 	for _ in 0..5 {
 		parser.advance();
 	}
-	parser.skip_ws();
-
-	let mut is_scoped = false;
-	if parser.starts_with("scoped") || parser.starts_with("scoped>") {
-		is_scoped = true;
-	}
-
 	while parser.peek().is_some() && parser.peek() != Some('>') {
-		if parser.starts_with("scoped") {
-			is_scoped = true;
-		}
 		parser.advance();
 	}
 	parser.expect_char('>')?;
@@ -40,7 +30,7 @@ pub(super) fn parse_style_block(parser: &mut FlParser, _source: &str) -> Result<
 		parser.advance();
 	}
 
-	if !trimmed.is_empty() && is_scoped {
+	if !trimmed.is_empty() {
 		let mut hasher = DefaultHasher::new();
 		trimmed.hash(&mut hasher);
 		let hash = format!("{:x}", hasher.finish());

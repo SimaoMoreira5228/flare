@@ -7,17 +7,14 @@ use super::FlParser;
 use crate::ir::*;
 
 pub fn parse_template(parser: &mut FlParser, _source: &str) -> Result<()> {
-	loop {
-		parser.skip_ws();
-		if parser.peek() == Some('<') {
-			element::parse_element(parser, None)?;
-		} else if parser.peek() == Some('{') && parser.peek_nth(1) == Some('#') {
-			block::parse_block(parser, None)?;
-		} else {
-			break;
-		}
-	}
-	Ok(())
+	let mut children = Vec::new();
+	let result = element::parse_children_internal(parser, &mut children, false);
+	parser.lowerer.root.extend(children);
+	result
+}
+
+pub fn parse_template_into(parser: &mut FlParser, children: &mut Vec<IRNode>) -> Result<()> {
+	element::parse_children_internal(parser, children, false)
 }
 
 fn push_node(parser: &mut FlParser, parent_children: Option<&mut Vec<IRNode>>, node: IRNode) {

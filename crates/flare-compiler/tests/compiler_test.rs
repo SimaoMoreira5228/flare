@@ -27,10 +27,10 @@ fn compile_jsx(source: &str) -> CodegenOutput {
 		.unwrap()
 }
 
-fn compile_fl(source: &str) -> CodegenOutput {
+fn compile_flare(source: &str) -> CodegenOutput {
 	compiler()
-		.compile(SourceFile::Fl {
-			path: "test.fl".to_string(),
+		.compile(SourceFile::Flare {
+			path: "test.flare".to_string(),
 			content: source.to_string(),
 		})
 		.unwrap()
@@ -44,9 +44,9 @@ fn parse_jsx(source: &str) -> flare_compiler::ir::ComponentIR {
 	.unwrap()
 }
 
-fn parse_fl(source: &str) -> flare_compiler::ir::ComponentIR {
-	flare_compiler::parser::parse(SourceFile::Fl {
-		path: "test.fl".to_string(),
+fn parse_flare(source: &str) -> flare_compiler::ir::ComponentIR {
+	flare_compiler::parser::parse(SourceFile::Flare {
+		path: "test.flare".to_string(),
 		content: source.to_string(),
 	})
 	.unwrap()
@@ -65,6 +65,8 @@ fn node_counts(ir: &flare_compiler::ir::ComponentIR) -> serde_json::Value {
 			IRNode::BlockIf(_) => "block_if",
 			IRNode::BlockEach(_) => "block_each",
 			IRNode::BlockAwait(_) => "block_await",
+			IRNode::BlockWhile(_) => "block_while",
+			IRNode::BlockSwitch(_) => "block_switch",
 			IRNode::Fragment(_) => "fragment",
 		};
 		*counts.entry(label).or_insert(serde_json::Value::Number(0.into())) =
@@ -108,28 +110,28 @@ fn jsx_todos_compile() {
 }
 
 #[test]
-fn fl_component_parse() {
-	let ir = parse_fl(&fixture("component.fl"));
-	assert_json_snapshot!("fl_component_parse__signals", &ir.signals);
-	assert_json_snapshot!("fl_component_parse__derived", &ir.derived);
-	assert_json_snapshot!("fl_component_parse__nodes", node_counts(&ir));
-	assert_json_snapshot!("fl_component_parse__styles_len", ir.styles.len());
+fn flare_component_parse() {
+	let ir = parse_flare(&fixture("component.flare"));
+	assert_json_snapshot!("flare_component_parse__signals", &ir.signals);
+	assert_json_snapshot!("flare_component_parse__derived", &ir.derived);
+	assert_json_snapshot!("flare_component_parse__nodes", node_counts(&ir));
+	assert_json_snapshot!("flare_component_parse__styles_len", ir.styles.len());
 }
 
 #[test]
-fn fl_component_compile() {
-	let output = compile_fl(&fixture("component.fl"));
-	assert_json_snapshot!("fl_component_compile__summary", summary(&output));
-	insta::assert_snapshot!("fl_component_compile__js", &output.js_code);
+fn flare_component_compile() {
+	let output = compile_flare(&fixture("component.flare"));
+	assert_json_snapshot!("flare_component_compile__summary", summary(&output));
+	insta::assert_snapshot!("flare_component_compile__js", &output.js_code);
 
-	assert!(output.css_code.is_some(), ".fl with <style scoped> should emit CSS");
+	assert!(output.css_code.is_some(), ".flare with <style> should emit CSS");
 }
 
 #[test]
-fn fl_blocks_parse() {
-	let ir = parse_fl(&fixture("blocks.fl"));
-	assert_json_snapshot!("fl_blocks_parse__signals", &ir.signals);
-	assert_json_snapshot!("fl_blocks_parse__nodes", node_counts(&ir));
+fn flare_blocks_parse() {
+	let ir = parse_flare(&fixture("blocks.flare"));
+	assert_json_snapshot!("flare_blocks_parse__signals", &ir.signals);
+	assert_json_snapshot!("flare_blocks_parse__nodes", node_counts(&ir));
 
 	let flat = {
 		let mut v = Vec::new();
@@ -138,36 +140,36 @@ fn fl_blocks_parse() {
 	};
 	let has_block_if = flat.iter().any(|n| matches!(n, IRNode::BlockIf(_)));
 	let has_block_each = flat.iter().any(|n| matches!(n, IRNode::BlockEach(_)));
-	assert!(has_block_if, "blocks.fl should produce a BlockIf node");
-	assert!(has_block_each, "blocks.fl should produce a BlockEach node");
+	assert!(has_block_if, "blocks.flare should produce a BlockIf node");
+	assert!(has_block_each, "blocks.flare should produce a BlockEach node");
 }
 
 #[test]
-fn fl_blocks_compile() {
-	let output = compile_fl(&fixture("blocks.fl"));
-	assert_json_snapshot!("fl_blocks_compile__summary", summary(&output));
-	insta::assert_snapshot!("fl_blocks_compile__js", &output.js_code);
+fn flare_blocks_compile() {
+	let output = compile_flare(&fixture("blocks.flare"));
+	assert_json_snapshot!("flare_blocks_compile__summary", summary(&output));
+	insta::assert_snapshot!("flare_blocks_compile__js", &output.js_code);
 }
 
 #[test]
-fn fl_await_parse() {
-	let ir = parse_fl(&fixture("await.fl"));
-	assert_json_snapshot!("fl_await_parse__nodes", node_counts(&ir));
+fn flare_await_parse() {
+	let ir = parse_flare(&fixture("await.flare"));
+	assert_json_snapshot!("flare_await_parse__nodes", node_counts(&ir));
 
 	let flat = {
 		let mut v = Vec::new();
 		walk::flatten_nodes(&ir.root, &mut v);
 		v
 	};
-	let has_await = flat.iter().any(|n| matches!(n, IRNode::BlockAwait(_)));
-	assert!(has_await, "await.fl should produce a BlockAwait node");
+	let has_if = flat.iter().any(|n| matches!(n, IRNode::BlockIf(_)));
+	assert!(has_if, "await.flare should produce a BlockIf node");
 }
 
 #[test]
-fn fl_await_compile() {
-	let output = compile_fl(&fixture("await.fl"));
-	assert_json_snapshot!("fl_await_compile__summary", summary(&output));
-	insta::assert_snapshot!("fl_await_compile__js", &output.js_code);
+fn flare_await_compile() {
+	let output = compile_flare(&fixture("await.flare"));
+	assert_json_snapshot!("flare_await_compile__summary", summary(&output));
+	insta::assert_snapshot!("flare_await_compile__js", &output.js_code);
 }
 
 #[test]
@@ -178,9 +180,9 @@ fn jsx_roundtrip_deterministic() {
 }
 
 #[test]
-fn fl_roundtrip_deterministic() {
-	let a = compile_fl(&fixture("component.fl"));
-	let b = compile_fl(&fixture("component.fl"));
+fn flare_roundtrip_deterministic() {
+	let a = compile_flare(&fixture("component.flare"));
+	let b = compile_flare(&fixture("component.flare"));
 	assert_eq!(a.js_code, b.js_code, "compilation must be deterministic");
 }
 
@@ -194,12 +196,12 @@ fn jsx_partial_input_is_lenient() {
 }
 
 #[test]
-fn fl_unknown_block_type() {
-	let result = compiler().compile(SourceFile::Fl {
-		path: "test.fl".to_string(),
-		content: "<script>let x = 1;</script>{#foobar}x{/foobar}".to_string(),
+fn flare_invalid_syntax() {
+	let result = compiler().compile(SourceFile::Flare {
+		path: "test.flare".to_string(),
+		content: "let x = $signal(0)\n<div ?>".to_string(),
 	});
-	assert!(result.is_err(), "unknown block type should error");
+	assert!(result.is_err(), "invalid attribute should error");
 }
 
 #[test]
@@ -209,7 +211,7 @@ fn jsx_empty_component() {
 }
 
 #[test]
-fn fl_empty_component() {
-	let output = compile_fl("<script>let x = $signal(0);</script><span>{x()}</span>");
+fn flare_empty_component() {
+	let output = compile_flare("let x = $signal(0)\n<span>{x()}</span>");
 	insta::assert_snapshot!("fl_empty_compile__js", &output.js_code);
 }

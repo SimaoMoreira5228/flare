@@ -84,8 +84,8 @@ async fn run_create(name: &str, template: &str) -> miette::Result<()> {
 			.unwrap();
 
 			std::fs::write(
-				root.join("src/routes/+page.fl"),
-				include_str!("../templates/skeleton/src/routes/+page.fl"),
+				root.join("src/routes/page.flare"),
+				include_str!("../templates/skeleton/src/routes/page.flare"),
 			)
 			.unwrap();
 		}
@@ -106,20 +106,20 @@ async fn run_create(name: &str, template: &str) -> miette::Result<()> {
 			.unwrap();
 
 			std::fs::write(
-				root.join("src/routes/+layout.fl"),
-				include_str!("../templates/blog/src/routes/+layout.fl"),
+				root.join("src/routes/layout.flare"),
+				include_str!("../templates/blog/src/routes/layout.flare"),
 			)
 			.unwrap();
 
 			std::fs::write(
-				root.join("src/routes/blog/+page.md"),
-				include_str!("../templates/blog/src/routes/blog/+page.md"),
+				root.join("src/routes/blog/page.md"),
+				include_str!("../templates/blog/src/routes/blog/page.md"),
 			)
 			.unwrap();
 
 			std::fs::write(
-				root.join("src/routes/blog/hello-world/+page.md"),
-				include_str!("../templates/blog/src/routes/blog/hello-world/+page.md"),
+				root.join("src/routes/blog/hello-world/page.md"),
+				include_str!("../templates/blog/src/routes/blog/hello-world/page.md"),
 			)
 			.unwrap();
 		}
@@ -230,8 +230,8 @@ fn compile_source(path: &str, source: &str, target: BuildTarget) -> miette::Resu
 			path: path.to_string(),
 			content: source.to_string(),
 		}
-	} else if path.ends_with(".fl") {
-		flare_compiler::parser::SourceFile::Fl {
+	} else if path.ends_with(".flare") {
+		flare_compiler::parser::SourceFile::Flare {
 			path: path.to_string(),
 			content: source.to_string(),
 		}

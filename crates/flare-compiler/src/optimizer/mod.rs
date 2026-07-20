@@ -74,6 +74,14 @@ fn collapse_in_place(nodes: &mut Vec<IRNode>) {
 				collapse_in_place(&mut a.then_body);
 				collapse_in_place(&mut a.catch_body);
 			}
+			IRNode::BlockWhile(w) => {
+				collapse_in_place(&mut w.body);
+			}
+			IRNode::BlockSwitch(s) => {
+				for c in &mut s.cases {
+					collapse_in_place(&mut c.body);
+				}
+			}
 			IRNode::Slot(s) => {
 				collapse_in_place(&mut s.fallback);
 			}

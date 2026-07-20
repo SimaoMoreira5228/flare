@@ -24,6 +24,7 @@ pub struct ComponentIR {
 	pub signals: Vec<SignalDecl>,
 	pub derived: Vec<DerivedDecl>,
 	pub effects: Vec<EffectDecl>,
+	pub awaits: Vec<AwaitDecl>,
 	pub styles: Vec<ScopedStyle>,
 }
 
@@ -48,6 +49,13 @@ pub struct EffectDecl {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AwaitDecl {
+	pub id: NodeId,
+	pub name: String,
+	pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScopedStyle {
 	pub hash: String,
 	pub css: String,
@@ -64,6 +72,8 @@ pub enum IRNode {
 	BlockIf(BlockIf),
 	BlockEach(BlockEach),
 	BlockAwait(BlockAwait),
+	BlockWhile(BlockWhile),
+	BlockSwitch(BlockSwitch),
 	Fragment(FragmentNode),
 }
 
@@ -145,6 +155,28 @@ pub struct BlockAwait {
 	pub then_body: Vec<IRNode>,
 	pub catch_name: Option<String>,
 	pub catch_body: Vec<IRNode>,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockWhile {
+	pub id: NodeId,
+	pub condition: String,
+	pub body: Vec<IRNode>,
+	pub span: Span,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SwitchCase {
+	pub value: Option<String>,
+	pub body: Vec<IRNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockSwitch {
+	pub id: NodeId,
+	pub expression: String,
+	pub cases: Vec<SwitchCase>,
 	pub span: Span,
 }
 

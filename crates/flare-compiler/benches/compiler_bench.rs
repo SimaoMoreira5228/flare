@@ -21,22 +21,20 @@ fn bench_compiler(c: &mut Criterion) {
         }
     "#;
 
-	let fl_source = r#"
-        <script>
-            let count = $signal(0);
-            let doubled = $derived(() => count() * 2);
-        </script>
-        
-        <style scoped>
+	let flare_source = r#"
+        let count = $signal(0);
+        let doubled = $derived(() => count() * 2);
+
+        <style>
             .counter { color: red; }
         </style>
-        
+
         <div class="counter">
-            <h1>FL Counter</h1>
+            <h1>Flare Counter</h1>
             <p>Count: {count()}</p>
             <p>Doubled: {doubled()}</p>
-            <button on:click={() => count.set(count() + 1)}>+1</button>
-            <slot name="footer" />
+            <button @click={() => count.set(count() + 1)}>+1</button>
+            {children()}
         </div>
     "#;
 
@@ -64,12 +62,12 @@ fn bench_compiler(c: &mut Criterion) {
 		});
 	});
 
-	group.bench_function("compile_fl", |b| {
+	group.bench_function("compile_flare", |b| {
 		let compiler = Compiler::new().target(BuildTarget::Client);
 		b.iter(|| {
-			let source = SourceFile::Fl {
-				path: "bench.fl".to_string(),
-				content: fl_source.to_string(),
+			let source = SourceFile::Flare {
+				path: "bench.flare".to_string(),
+				content: flare_source.to_string(),
 			};
 			compiler.compile(black_box(source)).unwrap()
 		});

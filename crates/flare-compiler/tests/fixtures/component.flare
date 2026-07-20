@@ -1,9 +1,7 @@
-<script>
-  let count = $signal(0);
-  let doubled = $derived(() => count() * 2);
-</script>
+let count = $signal(0)
+let doubled = $derived(() => count() * 2)
 
-<style scoped>
+<style>
   button { font-size: 1rem; color: var(--primary); }
   .counter { padding: 1rem; }
 </style>
@@ -12,8 +10,8 @@
   <h1>Flare Component</h1>
   <p>Count: {count()}</p>
   <p>Doubled: {doubled()}</p>
-  <button on:click={() => count.set(count() + 1)}>
+  <button @click={() => count.set(count() + 1)}>
     +1
   </button>
-  <slot name="footer" />
+  {children}
 </div>

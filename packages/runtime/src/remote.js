@@ -1,3 +1,5 @@
+import { $ok, $error } from "./result.js";
+
 const queryRegistry = new Map();
 
 export function query(schema, fn) {
@@ -10,7 +12,7 @@ export function query(schema, fn) {
 	const inflight = new Map();
 
 	const remote = async (...args) => {
-		if (typeof document === "undefined") return fn(...args);
+		if (typeof document === "undefined") return $ok(await fn(...args));
 		const key = stableHash(args);
 		const cached = cache.get(key);
 		if (cached && !cached.stale) return cached.value;
@@ -27,11 +29,11 @@ export function query(schema, fn) {
 				},
 				body: JSON.stringify({ args, type: "query" }),
 			});
-			if (!res.ok) throw new Error(await res.text());
+			if (!res.ok) return $error(await res.text());
 			const data = await res.json();
-			cache.set(key, { value: data, stale: false });
+			cache.set(key, { value: $ok(data), stale: false });
 			inflight.delete(key);
-			return data;
+			return $ok(data);
 		})();
 
 		inflight.set(key, promise);
@@ -52,7 +54,7 @@ export function query(schema, fn) {
 
 	remote.__updateCache = (value, args = []) => {
 		const key = stableHash(args);
-		cache.set(key, { value, stale: false });
+		cache.set(key, { value: $ok(value), stale: false });
 	};
 
 	remote.name = fn.name || "anonymous";
@@ -70,7 +72,9 @@ export function queryLive(schema, fn) {
 
 	const remote = async function* (...args) {
 		if (typeof document === "undefined") {
-			yield* fn(...args);
+			for await (const v of fn(...args)) {
+				yield $ok(v);
+			}
 			return;
 		}
 
@@ -87,7 +91,6 @@ export function queryLive(schema, fn) {
 		});
 
 		if (!res.ok) throw new Error(await res.text());
-
 		const reader = res.body.getReader();
 		const decoder = new TextDecoder();
 		let buffer = "";
@@ -105,7 +108,7 @@ export function queryLive(schema, fn) {
 						try {
 							yield JSON.parse(line.slice(6));
 						} catch {
-							/* */
+	
 						}
 					}
 				}
@@ -126,7 +129,7 @@ export function command(schema, fn) {
 	}
 
 	const remote = async (...args) => {
-		if (typeof document === "undefined") return fn(...args);
+		if (typeof document === "undefined") return $ok(await fn(...args));
 
 		const endpoint = remote.stableId || remote.name;
 		const res = await fetch(`/_flare/remote/${endpoint}`, {
@@ -140,11 +143,7 @@ export function command(schema, fn) {
 		});
 		const data = await res.json().catch(() => ({}));
 		if (!res.ok) {
-			return {
-				error: data.error || "Request failed",
-				status: res.status,
-				issues: data.issues,
-			};
+			return $error(data.error || "Request failed");
 		}
 
 		if (data && data._flareRedirect) {
@@ -153,7 +152,7 @@ export function command(schema, fn) {
 			} else {
 				window.location.href = data._flareRedirect;
 			}
-			return;
+			return $ok(null);
 		}
 
 		if (data.__refreshes) {
@@ -165,7 +164,7 @@ export function command(schema, fn) {
 			}
 		}
 
-		return data;
+		return $ok(data);
 	};
 
 	remote.name = fn.name || "anonymous";
@@ -180,7 +179,7 @@ export function form(schema, fn) {
 
 	const action = async (formData) => {
 		if (typeof document === "undefined") {
-			return fn(Object.fromEntries(formData));
+			return $ok(await fn(Object.fromEntries(formData)));
 		}
 
 		const endpoint = action.stableId || action.name;
@@ -194,11 +193,7 @@ export function form(schema, fn) {
 		});
 		const data = await res.json().catch(() => ({}));
 		if (!res.ok) {
-			return {
-				error: data.error || "Request failed",
-				status: res.status,
-				issues: data.issues,
-			};
+			return $error(data.error || "Request failed");
 		}
 		if (data && data._flareRedirect) {
 			if (typeof window.__flare_navigate === "function") {
@@ -206,9 +201,9 @@ export function form(schema, fn) {
 			} else {
 				window.location.href = data._flareRedirect;
 			}
-			return;
+			return $ok(null);
 		}
-		return data;
+		return $ok(data);
 	};
 
 	action.name = fn.name || "anonymous";

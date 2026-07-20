@@ -1,0 +1,8 @@
+let data = $signal("hello")
+let show = $signal(true)
+
+if (show()) {
+  <p>Got: {data()}</p>
+} else {
+  <p>Hidden</p>
+}

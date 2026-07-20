@@ -17,7 +17,7 @@ export function initDeferredResolver() {
 					window.__flare_deferred[key] = data;
 				}
 			} catch {
-				/* skip */
+
 			}
 			s.remove();
 		}

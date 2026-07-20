@@ -39,7 +39,7 @@ impl Compiler {
 
 	pub fn compile(&self, source: SourceFile) -> Result<CodegenOutput> {
 		match source {
-			SourceFile::Jsx { ref path, .. } | SourceFile::Fl { ref path, .. } | SourceFile::Md { ref path, .. } => {
+			SourceFile::Jsx { ref path, .. } | SourceFile::Flare { ref path, .. } | SourceFile::Md { ref path, .. } => {
 				let path = path.clone();
 				let component = parser::parse(source)?;
 				let analysis = analyzer::analyze(component)?;
@@ -94,7 +94,7 @@ pub fn compile_wasm(source_type: &str, path: &str, content: &str, target: &str) 
 			path: path.into(),
 			content: content.into(),
 		},
-		"fl" => SourceFile::Fl {
+		"flare" => SourceFile::Flare {
 			path: path.into(),
 			content: content.into(),
 		},

@@ -70,8 +70,8 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 		return "Record<string, any>";
 	}
 
-	if e.starts_with("new ") {
-		let rest = &e[4..].trim_start();
+	if let Some(stripped) = e.strip_prefix("new ") {
+		let rest = stripped.trim_start();
 		if let Some(end) = rest.find(['(', ' ', '\t', '\n']) {
 			let name = &rest[..end];
 			return match name {
@@ -106,7 +106,7 @@ fn infer_type_from_expr(expr: &str) -> &'static str {
 	}
 
 	if e.contains(" ?? ") {
-		return "any"; // too complex to resolve types
+		return "any";
 	}
 
 	if e.ends_with(".length") || e.ends_with(".size") {

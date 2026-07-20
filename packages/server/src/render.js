@@ -102,7 +102,7 @@ export function renderPage(Component, props = {}, opts = {}) {
 							controller.enqueue(new TextEncoder().encode(`${json}\n`));
 						}
 					} catch {
-						/* stream error — skip remaining chunks */
+
 					}
 					controller.enqueue(new TextEncoder().encode(`</script>`));
 				}

@@ -5,7 +5,7 @@ use miette::Result;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use crate::ir::*;
-use crate::parser::fl::{self, FlParser, template};
+use crate::parser::flare::{self, FlParser, template};
 use crate::parser::jsx::lower::JsxLower;
 
 pub fn parse_md(source: &str) -> Result<ComponentIR> {
@@ -25,7 +25,7 @@ pub fn parse_md(source: &str) -> Result<ComponentIR> {
 		}
 
 		parser.pos = 0;
-		fl::script::parse_script_block(&mut parser, &s)?;
+		flare::script::parse_script_block(&mut parser, &s)?;
 		lowerer = parser.lowerer;
 	}
 

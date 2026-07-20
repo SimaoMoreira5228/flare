@@ -47,6 +47,7 @@ pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, p
 	let has_signal = !component.signals.is_empty();
 	let has_derived = !component.derived.is_empty();
 	let has_effect = !component.effects.is_empty();
+	let has_await_decl = !component.awaits.is_empty();
 	let (has_blocks_if, has_blocks_each, has_blocks_await, has_islands) = scan_feature_flags(&component.root);
 
 	let mut runtime_imports = if target == BuildTarget::Server {
@@ -62,6 +63,9 @@ pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, p
 	}
 	if has_effect {
 		runtime_imports.push("$effect".into());
+	}
+	if has_await_decl {
+		runtime_imports.push("$await".into());
 	}
 	if has_blocks_if || has_blocks_each || has_blocks_await {
 		if has_blocks_if {
@@ -104,6 +108,9 @@ pub fn codegen(analysis: crate::analyzer::AnalysisResult, target: BuildTarget, p
 			continue;
 		}
 		buf.line(format!("$effect(() => {{ {} }});", e.body));
+	}
+	for a in &component.awaits {
+		buf.line(format!("const {} = $await(() => ({}));", a.name, a.body));
 	}
 
 	buf.line("return [");
@@ -478,9 +485,125 @@ fn emit_nodes(
 					buf.line("})(),");
 				}
 			}
+			IRNode::BlockWhile(w) => {
+				if let Some(p) = parent_var
+					&& target != BuildTarget::Server
+				{
+					let anchor = format!("__anchor_{}", w.id);
+					buf.line(format!("const {} = document.createComment('while');", anchor));
+					buf.line(format!("{}.appendChild({});", p, anchor));
+					buf.line_with_span(format!("$if({}, () => ({}), () => [", p, w.condition), Some(w.span));
+					buf.indent();
+					emit_nodes(&w.body, buf, target, scoped_hash, None);
+					buf.dedent();
+					buf.line(format!("], () => [], {});", anchor));
+				} else if target == BuildTarget::Server {
+					buf.line_with_span(format!("$if(() => ({}), () => [", w.condition), Some(w.span));
+					buf.indent();
+					emit_nodes(&w.body, buf, target, scoped_hash, None);
+					buf.dedent();
+					buf.line("], () => []),");
+				} else {
+					buf.line_with_span("(() => {", Some(w.span));
+					buf.indent();
+					buf.line("const _fragment = document.createDocumentFragment();");
+					buf.line("const _anchor = document.createComment('while');");
+					buf.line("_fragment.appendChild(_anchor);");
+					buf.line(format!("$if(_fragment, () => ({}), () => [", w.condition));
+					buf.indent();
+					emit_nodes(&w.body, buf, target, scoped_hash, None);
+					buf.dedent();
+					buf.line("], () => [], _anchor);");
+					buf.line("return _fragment;");
+					buf.dedent();
+					buf.line("})(),");
+				}
+			}
+			IRNode::BlockSwitch(s) => {
+				let cases_len = s.cases.len();
+				let expr_var = format!("__switch_{}", s.id);
+				if let Some(p) = parent_var
+					&& target != BuildTarget::Server
+				{
+					let anchor = format!("__anchor_{}", s.id);
+					buf.line(format!("const {} = document.createComment('switch');", anchor));
+					buf.line(format!("{}.appendChild({});", p, anchor));
+					buf.line(format!("const {} = ({});", expr_var, s.expression));
+
+					for (i, case) in s.cases.iter().enumerate() {
+						let condition = match &case.value {
+							Some(v) => format!("{} === {}", expr_var, v),
+							None => {
+								if i > 0 {
+									format!("true")
+								} else {
+									continue;
+								}
+							}
+						};
+						let is_last = i == cases_len - 1;
+						if i == 0 {
+							buf.line(format!("$if({}, () => ({}), () => [", p, condition));
+						} else if is_last {
+							buf.line(format!("], () => ({}), () => [", condition));
+						} else {
+							buf.line(format!("], () => ({}), () => [", condition));
+						}
+						buf.indent();
+						emit_nodes(&case.body, buf, target, scoped_hash, None);
+						buf.dedent();
+					}
+					buf.line(format!("], () => [], {});", anchor));
+				} else if target == BuildTarget::Server {
+					buf.line(format!("const {} = ({});", expr_var, s.expression));
+					for (i, case) in s.cases.iter().enumerate() {
+						let condition = match &case.value {
+							Some(v) => format!("{} === {}", expr_var, v),
+							None => format!("true"),
+						};
+						let is_last = i == cases_len - 1;
+						if i == 0 {
+							buf.line(format!("$if(() => ({}), () => [", condition));
+						} else if is_last {
+							buf.line(format!("], () => ({}), () => [", condition));
+						} else {
+							buf.line(format!("], () => ({}), () => [", condition));
+						}
+						buf.indent();
+						emit_nodes(&case.body, buf, target, scoped_hash, None);
+						buf.dedent();
+					}
+					buf.line("], () => []),");
+				} else {
+					buf.line_with_span("(() => {", Some(s.span));
+					buf.indent();
+					buf.line("const _fragment = document.createDocumentFragment();");
+					buf.line("const _anchor = document.createComment('switch');");
+					buf.line("_fragment.appendChild(_anchor);");
+					buf.line(format!("const {} = ({});", expr_var, s.expression));
+
+					for (i, case) in s.cases.iter().enumerate() {
+						let condition = match &case.value {
+							Some(v) => format!("{} === {}", expr_var, v),
+							None => format!("true"),
+						};
+						if i == 0 {
+							buf.line(format!("$if(_fragment, () => ({}), () => [", condition));
+						} else {
+							buf.line(format!("], () => ({}), () => [", condition));
+						}
+						buf.indent();
+						emit_nodes(&case.body, buf, target, scoped_hash, None);
+						buf.dedent();
+					}
+					buf.line("], () => [], _anchor);");
+					buf.line("return _fragment;");
+					buf.dedent();
+					buf.line("})(),");
+				}
+			}
 			IRNode::Slot(slot) => {
-				if slot.name.is_some() {
-					let name = slot.name.as_ref().unwrap();
+				if let Some(name) = &slot.name {
 					if !slot.fallback.is_empty() {
 						buf.line(format!(
 							"(props[{:?}] && props[{:?}].length ? props[{:?}] : [",
@@ -785,6 +908,12 @@ fn scan_feature_flags(nodes: &[IRNode]) -> (bool, bool, bool, bool) {
 		}
 		if matches!(n, IRNode::BlockAwait(_)) {
 			has_await = true;
+		}
+		if matches!(n, IRNode::BlockWhile(_)) {
+			has_if = true;
+		}
+		if matches!(n, IRNode::BlockSwitch(_)) {
+			has_if = true;
 		}
 		if let IRNode::Component(c) = n
 			&& c.client_directive.is_some()

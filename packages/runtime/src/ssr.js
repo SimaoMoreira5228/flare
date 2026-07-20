@@ -1,5 +1,7 @@
 export { $head } from "./head.js";
 
+import { Result, $ok, $error } from "./result.js";
+
 export function $signal(initial) {
 	const read = () => initial;
 	read.set = () => {};
@@ -24,7 +26,7 @@ export function $each(iterable, _keyFn, mapFn) {
 	return items.flatMap((item, i) => mapFn(item, i));
 }
 
-export async function $await(promiseFn, pendingFn, thenFn, catchFn) {
+export async function _legacy_$await(promiseFn, pendingFn, thenFn, catchFn) {
 	try {
 		const value = await promiseFn();
 		return thenFn ? thenFn(value) : [];
@@ -32,6 +34,40 @@ export async function $await(promiseFn, pendingFn, thenFn, catchFn) {
 		return catchFn ? catchFn(e) : [];
 	}
 }
+
+export function $await(promiseFn) {
+	const read = () => {
+		const p = typeof promiseFn === "function" ? promiseFn() : promiseFn;
+		return Promise.resolve(p).then(
+			(v) => Result.ok(v),
+			(e) => Result.error(e),
+		);
+	};
+	return read;
+}
+
+$await.all = function (...fns) {
+	return () => {
+		const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
+		return Promise.all(ps).then(
+			(vs) => vs.map((v) => Result.ok(v)),
+			(e) => fns.map(() => Result.error(e)),
+		);
+	};
+};
+
+$await.settled = function (...fns) {
+	return () => {
+		const ps = fns.map((fn) => (typeof fn === "function" ? fn() : fn));
+		return Promise.allSettled(ps).then((results) =>
+			results.map((r) =>
+				r.status === "fulfilled"
+					? Result.ok(r.value)
+					: Result.error(r.reason),
+			),
+		);
+	};
+};
 
 function escapeHtml(str) {
 	return String(str)
@@ -60,6 +96,10 @@ export async function* renderComponent(fn, props, signal) {
 	yield "<!--/f:c-->";
 }
 
+function isResult(val) {
+	return val != null && typeof val === "object" && "ok" in val;
+}
+
 async function* emitNode(node, signal) {
 	if (signal?.aborted) return;
 	if (node == null) return;
@@ -71,6 +111,12 @@ async function* emitNode(node, signal) {
 		const val = await node;
 		if (signal?.aborted) return;
 		yield* emitNode(val, signal);
+		return;
+	}
+	if (isResult(node)) {
+		if (node.ok) {
+			yield* emitNode(node.value, signal);
+		}
 		return;
 	}
 	if (typeof node === "function") {
@@ -88,7 +134,7 @@ async function* emitNode(node, signal) {
 			if (signal?.aborted) return;
 			yield* emitNode(resolved, signal);
 		} else if (val != null) {
-			yield escapeHtml(String(val));
+			yield* emitNode(val, signal);
 		}
 		yield "<!--/f:r-->";
 		return;

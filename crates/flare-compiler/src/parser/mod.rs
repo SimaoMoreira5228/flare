@@ -1,4 +1,4 @@
-pub mod fl;
+pub mod flare;
 pub mod jsx;
 pub mod lex;
 pub mod md;
@@ -12,7 +12,7 @@ pub enum SourceFile {
 		path: String,
 		content: String,
 	},
-	Fl {
+	Flare {
 		path: String,
 		content: String,
 	},
@@ -29,7 +29,7 @@ pub enum SourceFile {
 pub fn parse(source: SourceFile) -> Result<ComponentIR> {
 	match source {
 		SourceFile::Jsx { content, .. } => jsx::parse_jsx(&content),
-		SourceFile::Fl { content, .. } => fl::parse_fl(&content),
+		SourceFile::Flare { content, .. } => flare::parse_flare(&content),
 		SourceFile::Md { content, .. } => md::parse_md(&content),
 		SourceFile::Remote { .. } => panic!("Remote files use compile_remote, not parse"),
 	}

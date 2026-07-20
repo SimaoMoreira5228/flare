@@ -6,9 +6,11 @@ export {
 	template,
 	$if,
 	$each,
-	$await,
+	$await as _legacy_$await,
 	hot,
 } from "./dom.js";
+export { $await } from "./await.js";
+export { Result, $ok, $error } from "./result.js";
 export { $head } from "./head.js";
 export { hydrate, rehydrateIslands, disposeAllIslands } from "./hydrate.js";
 export {

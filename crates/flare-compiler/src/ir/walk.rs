@@ -20,6 +20,12 @@ where
 				walk_nodes(&n.then_body, f);
 				walk_nodes(&n.catch_body, f);
 			}
+			IRNode::BlockWhile(n) => walk_nodes(&n.body, f),
+			IRNode::BlockSwitch(n) => {
+				for c in &n.cases {
+					walk_nodes(&c.body, f);
+				}
+			}
 			IRNode::Slot(n) => walk_nodes(&n.fallback, f),
 			_ => {}
 		}
@@ -43,6 +49,12 @@ pub fn flatten_nodes<'a>(nodes: &'a [IRNode], acc: &mut Vec<&'a IRNode>) {
 				flatten_nodes(&n.then_body, acc);
 				flatten_nodes(&n.catch_body, acc);
 			}
+			IRNode::BlockWhile(n) => flatten_nodes(&n.body, acc),
+			IRNode::BlockSwitch(n) => {
+				for c in &n.cases {
+					flatten_nodes(&c.body, acc);
+				}
+			}
 			IRNode::Slot(n) => flatten_nodes(&n.fallback, acc),
 			_ => {}
 		}
@@ -61,6 +73,8 @@ impl IRNode {
 			IRNode::BlockIf(n) => n.id,
 			IRNode::BlockEach(n) => n.id,
 			IRNode::BlockAwait(n) => n.id,
+			IRNode::BlockWhile(n) => n.id,
+			IRNode::BlockSwitch(n) => n.id,
 			IRNode::Fragment(n) => n.id,
 		}
 	}

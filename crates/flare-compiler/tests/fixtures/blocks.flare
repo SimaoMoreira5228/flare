@@ -1,0 +1,14 @@
+let items = $signal([1, 2, 3])
+let visible = $signal(true)
+
+if (visible()) {
+  <p>Visible content</p>
+} else {
+  <p>Hidden fallback</p>
+}
+
+<ul>
+  for (item of items()) {
+    <li>Item {item}</li>
+  }
+</ul>

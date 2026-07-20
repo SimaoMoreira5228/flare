@@ -34,16 +34,26 @@ pub fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
 	}
 	parser.expect_char('>')?;
 
+	parse_declarations(parser)?;
+
+	while parser.starts_with("</") {
+		while parser.peek().is_some() && parser.peek() != Some('>') {
+			parser.advance();
+		}
+		if parser.peek() == Some('>') {
+			parser.advance();
+		}
+	}
+	Ok(())
+}
+
+pub fn parse_declarations(parser: &mut FlParser) -> Result<()> {
 	loop {
 		parser.skip_ws();
 		if parser.starts_with("</") {
-			while parser.peek().is_some() && parser.peek() != Some('>') {
-				parser.advance();
-			}
-			parser.advance();
 			return Ok(());
 		}
-		if parser.pos >= parser.chars.len() {
+		if parser.pos >= parser.chars.len() || parser.peek() == Some('<') || parser.peek() == Some('{') {
 			return Ok(());
 		}
 
@@ -114,6 +124,10 @@ pub fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
 						let id = parser.lowerer.next_id();
 						parser.lowerer.derived.push(DerivedDecl { id, name, body });
 					}
+					"$await" | "flare_await" => {
+						let id = parser.lowerer.next_id();
+						parser.lowerer.awaits.push(AwaitDecl { id, name, body });
+					}
 					_ => {}
 				}
 			}
@@ -153,12 +167,6 @@ pub fn parse_script_block(parser: &mut FlParser, _source: &str) -> Result<()> {
 			continue;
 		}
 
-		while parser.peek().is_some() && !parser.starts_with("</") {
-			if parser.peek() == Some(';') {
-				parser.advance();
-				break;
-			}
-			parser.advance();
-		}
+		break Ok(());
 	}
 }

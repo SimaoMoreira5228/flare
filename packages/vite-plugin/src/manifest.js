@@ -60,26 +60,20 @@ function parseFile(routesDir, fullPath) {
 		.replace(/\[\.\.\.([^\]]+)\]/g, ":$1*")
 		.replace(/\[([^\]]+)\]/g, ":$1")}`;
 
-	if (filename.startsWith("+page.")) {
-		const ext = filename.split(".").pop();
-		if (["fl", "jsx", "tsx", "js", "md"].includes(ext)) {
-			return {
-				path: path === "//" ? "/" : path,
-				kind: "page",
-				file: fullPath,
-			};
-		}
+	if (filename === "page.flare" || filename === "page.jsx" || filename === "page.tsx" || filename === "page.md") {
+		return {
+			path: path === "//" ? "/" : path,
+			kind: "page",
+			file: fullPath,
+		};
 	}
 
-	if (filename.startsWith("+layout.")) {
-		const ext = filename.split(".").pop();
-		if (["fl", "jsx", "tsx", "js", "md"].includes(ext)) {
-			return {
-				path: path === "//" ? "/" : path,
-				kind: "layout",
-				file: fullPath,
-			};
-		}
+	if (filename === "layout.flare" || filename === "layout.jsx" || filename === "layout.tsx" || filename === "layout.md") {
+		return {
+			path: path === "//" ? "/" : path,
+			kind: "layout",
+			file: fullPath,
+		};
 	}
 
 	return null;
