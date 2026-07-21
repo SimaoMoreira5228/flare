@@ -58,6 +58,7 @@ pub fn emit_hoisted_nodes(
 				tag: hn.tag.clone(),
 				attrs: hn.attrs.clone(),
 				spreads: vec![],
+				key: None,
 				children: hn.children.clone(),
 				is_static: true,
 				span: Span { start: 0, end: 0 },
@@ -84,10 +85,11 @@ pub fn emit_nodes(
 				buf.line_with_span(format!("() => ({}),", rt.expression), Some(rt.span));
 			}
 			IRNode::UnsafeHtml(uh) => {
-				if target == BuildTarget::Server {
-					buf.line_with_span(format!("{{ __flare_html: {}, raw: true }},", uh.expression), Some(uh.span));
+				buf.line("/* SAFETY: innerHTML bypasses HTML escaping */");
+				if target == BuildTarget::Client {
+					buf.line_with_span(format!("(() => {{ const _e = document.createElement('span'); _e.style.display = 'contents'; $effect(() => {{ if (typeof window !== 'undefined' && window.__flare_dev) console.warn('[flare] {{@html}} used - ensure content is sanitized'); _e.innerHTML = ({}); }}); return _e; }})(),", uh.expression), Some(uh.span));
 				} else {
-					buf.line_with_span(format!("(() => {{ const _e = document.createElement('span'); _e.style.display = 'contents'; $effect(() => {{ _e.innerHTML = ({}); }}); return _e; }})(),", uh.expression), Some(uh.span));
+					buf.line_with_span(format!("{{ __flare_html: {}, raw: true }},", uh.expression), Some(uh.span));
 				}
 			}
 			IRNode::Element(el) => {
@@ -122,6 +124,9 @@ pub fn emit_nodes(
 
 					for a in &el.attrs {
 						let name = a.name.as_str();
+						if name == "key" {
+							continue;
+						}
 						if matches!(a.value, AttrValue::Spread(_)) {
 							if let AttrValue::Spread(ref expr) = a.value {
 								buf.line(format!("$effect(() => spread(_el, ({})));", expr));
@@ -243,6 +248,8 @@ pub fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> Stri
 			if let AttrValue::Spread(expr) = &a.value {
 				spreads.push(expr.clone());
 			}
+		} else if name == "key" {
+			continue;
 		} else if let Some(class_name) = name.strip_prefix("class:") {
 			let part = match &a.value {
 				AttrValue::Static(val) if val == "true" => format!("{:?}", class_name),

@@ -117,12 +117,27 @@ export function renderPage(Component, props = {}, opts = {}) {
 }
 
 function buildCsp(nonce) {
-	return `script-src 'strict-dynamic' 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`;
+	return [
+		`default-src 'self'`,
+		`script-src 'strict-dynamic' 'nonce-${nonce}'`,
+		`style-src 'unsafe-inline'`,
+		`img-src 'self' data:`,
+		`connect-src 'self'`,
+		`frame-ancestors 'none'`,
+		`form-action 'self'`,
+		`base-uri 'none'`,
+		`object-src 'none'`,
+	].join("; ");
 }
 
 export function htmlDocument(bodyStream, opts = {}) {
 	const { viewTransition = true, nonce = "" } = opts;
-	const csp = opts.csp !== false ? buildCsp(nonce) : null;
+	const csp =
+		typeof opts.csp === "string"
+			? opts.csp
+			: opts.csp !== false
+				? buildCsp(nonce)
+				: null;
 	const head = opts.head || { title: "Flare App", meta: [], links: [] };
 	const title = head.title || "Flare App";
 	const encoder = new TextEncoder();

@@ -7,18 +7,10 @@ export {
 	viewTransition,
 	$if,
 	$each,
-	$await as _legacy_$await,
-	hot,
 } from "./dom.js";
-export { h } from "./ssr.js";
 export { $await } from "./await.js";
+export { $await as _legacy_$await } from "./dom.js";
 export { Result, $ok, $error } from "./result.js";
 export { $head } from "./head.js";
 export { hydrate, rehydrateIslands, disposeAllIslands } from "./hydrate.js";
-export {
-	initDeferredResolver,
-	getDeferredData,
-	onDeferredData,
-} from "./deferred.js";
-
-export { renderComponent } from "./ssr.js";
+export { setupGlobalErrorHandler } from "./errors.js";

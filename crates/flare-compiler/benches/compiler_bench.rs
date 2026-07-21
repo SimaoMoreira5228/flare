@@ -38,6 +38,36 @@ fn bench_compiler(c: &mut Criterion) {
         </div>
     "#;
 
+	let large_jsx_source = {
+		let mut s = String::from("function LargeList() { const items = $signal([]); return (\n<div>\n");
+		for i in 0..100 {
+			s.push_str(&format!("<div class=\"item-{}\">\n", i));
+			s.push_str(&format!("<span>Item {}</span>\n", i));
+			s.push_str(&format!("<button onClick={{}}>Edit {}</button>\n", i));
+			s.push_str("</div>\n");
+		}
+		s.push_str("</div>\n); }");
+		s
+	};
+
+	let complex_css = r#"
+        .card { background: white; border-radius: 8px; }
+        .card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .card::before { content: "★"; color: gold; }
+        .card::after { content: ""; display: table; clear: both; }
+        :is(.card, .tile) { padding: 16px; }
+        .card:has(.active) { border-color: blue; }
+        .card > .header { font-size: 1.2em; }
+        @media (min-width: 768px) {
+            .card { display: flex; }
+            .card > .sidebar { width: 240px; }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    "#;
+
 	let remote_source = r#"
         import { query, command } from 'flare/remote';
         import * as v from 'valibot';
@@ -79,6 +109,58 @@ fn bench_compiler(c: &mut Criterion) {
 			let source = SourceFile::Remote {
 				path: "bench.ts".to_string(),
 				content: remote_source.to_string(),
+			};
+			compiler.compile(black_box(source)).unwrap()
+		});
+	});
+
+	group.bench_function("compile_ssr_jsx", |b| {
+		let compiler = Compiler::new().target(BuildTarget::Server);
+		b.iter(|| {
+			let source = SourceFile::Jsx {
+				path: "bench.jsx".to_string(),
+				content: jsx_source.to_string(),
+			};
+			compiler.compile(black_box(source)).unwrap()
+		});
+	});
+
+	group.bench_function("compile_ssr_flare", |b| {
+		let compiler = Compiler::new().target(BuildTarget::Server);
+		b.iter(|| {
+			let source = SourceFile::Flare {
+				path: "bench.flare".to_string(),
+				content: flare_source.to_string(),
+			};
+			compiler.compile(black_box(source)).unwrap()
+		});
+	});
+
+	group.bench_function("compile_large_jsx", |b| {
+		let compiler = Compiler::new().target(BuildTarget::Client);
+		b.iter(|| {
+			let source = SourceFile::Jsx {
+				path: "bench_large.jsx".to_string(),
+				content: large_jsx_source.clone(),
+			};
+			compiler.compile(black_box(source)).unwrap()
+		});
+	});
+
+	group.bench_function("compile_css_scoping", |b| {
+		let compiler = Compiler::new().target(BuildTarget::Client);
+		let flare_with_css = format!(
+			r#"
+        let count = $signal(0);
+        <style>{}</style>
+        <div class="card">{{count()}}</div>
+        "#,
+			complex_css
+		);
+		b.iter(|| {
+			let source = SourceFile::Flare {
+				path: "bench_css.flare".to_string(),
+				content: flare_with_css.clone(),
 			};
 			compiler.compile(black_box(source)).unwrap()
 		});

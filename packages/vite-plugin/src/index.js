@@ -61,10 +61,12 @@ export default function flarePlugin(opts = {}) {
 				const manifest = generateManifest(routesDir);
 				let code = "export const manifest = [\n";
 				for (const route of manifest) {
+					const hasTypes =
+						route.paramTypes && Object.keys(route.paramTypes).length > 0;
 					code += `  {
     path: ${JSON.stringify(route.path)},
     kind: ${JSON.stringify(route.kind)},
-    loadComponent: () => import(${JSON.stringify(route.file)}),
+    loadComponent: () => import(${JSON.stringify(route.file)}),${hasTypes ? `\n    paramTypes: ${JSON.stringify(route.paramTypes)},` : ""}
   },\n`;
 				}
 				code += "];\n";
@@ -80,12 +82,29 @@ export default function flarePlugin(opts = {}) {
 			const target = ssr ? "server" : "client";
 
 			if (!ssr) {
-				const serverEnvMatch = code.match(/process\.env\.SERVER_(\w+)/g);
-				if (serverEnvMatch) {
-					const unique = [...new Set(serverEnvMatch)];
-					console.warn(
-						`[flare] WARN: ${id} references server-only env vars: ${unique.join(", ")}. These will be exposed to the client at build time. Use a load function or server action to keep them server-side.`,
-					);
+				const patterns = [
+					/process\.env\.SERVER_\w+/g,
+					/process\.env\[["']SERVER_\w+["']\]/g,
+					/import\s*{\s*[^}]*SERVER_\w+/g,
+				];
+				const matches = [];
+				for (const re of patterns) {
+					let m;
+					while ((m = re.exec(code)) !== null) {
+						matches.push(m[0].trim());
+					}
+				}
+				if (matches.length > 0) {
+					const unique = [...new Set(matches)];
+					const msg = `[flare] ${id} references server-only env vars: ${unique.join(", ")}. These will be exposed to the client at build time. Use a .server.flare file to keep secrets server-side.`;
+					if (
+						process.env.NODE_ENV === "production" ||
+						config?.command === "build"
+					) {
+						console.error(msg);
+					} else {
+						console.warn(msg);
+					}
 				}
 			}
 
@@ -101,7 +120,13 @@ export default function flarePlugin(opts = {}) {
 			const idVal = compiler.getReqId();
 			const routesDir = config ? join(config.root, "src/routes") : null;
 			const routeParams = routesDir ? getRouteParams(routesDir, id) : [];
-			const result = await compiler.send(idVal, id, code, target, routeParams);
+			let result;
+			try {
+				result = await compiler.send(idVal, id, code, target, routeParams);
+			} catch (e) {
+				console.error(`[flare] Compiler error for ${id}:`, e.message);
+				return { code: `export default function() { return [] }`, map: null };
+			}
 
 			if (result.error) {
 				console.error(`[flare] Compile error for ${id}:`, result.error);
@@ -132,7 +157,7 @@ export default function flarePlugin(opts = {}) {
 				FLARE_EXTENSIONS.includes(ext)
 			) {
 				js = `
-import { hot as __hot } from "@flare/runtime";
+import { hot as __hot } from "@flare/runtime/hot";
 ${js.replace("export default function", "const __Component = function")}
 export default __hot(__Component, ${JSON.stringify(id)});
 if (import.meta.hot) { import.meta.hot.accept(); }

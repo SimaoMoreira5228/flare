@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { $signal, $effect } from "../src/signals.js";
+import { $signal, $effect, batch } from "../src/signals.js";
 
 function tick() {
 	return new Promise((resolve) => setTimeout(resolve, 0));
@@ -73,6 +73,53 @@ describe("$effect", () => {
 		a.set("a3");
 		await tick();
 		expect(fn).not.toHaveBeenCalled();
+	});
+
+	it("catches errors and logs them", async () => {
+		const s = $signal(0);
+		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const fn = vi.fn(() => {
+			s();
+			throw new Error("boom");
+		});
+		$effect(fn);
+		expect(consoleSpy).toHaveBeenCalledWith(
+			"[flare] Unhandled effect error:",
+			expect.objectContaining({ message: "boom" }),
+		);
+		consoleSpy.mockRestore();
+	});
+
+	it("effect.onError catches errors", async () => {
+		const s = $signal(0);
+		const handler = vi.fn();
+		const safe = $effect.onError(handler);
+		safe(() => {
+			s();
+			throw new Error("caught");
+		});
+		expect(handler).toHaveBeenCalledWith(
+			expect.objectContaining({ message: "caught" }),
+		);
+	});
+
+	it("effect.onError recovers after error", async () => {
+		const s = $signal(0);
+		const handler = vi.fn();
+		const safe = $effect.onError(handler);
+		const fn = vi.fn(() => {
+			s();
+			if (s() < 2) throw new Error("retry");
+		});
+		safe(fn);
+		await tick();
+		expect(handler).toHaveBeenCalledTimes(1);
+		fn.mockClear();
+		handler.mockClear();
+		s.set(2);
+		await tick();
+		expect(fn).toHaveBeenCalled();
+		expect(handler).not.toHaveBeenCalled();
 	});
 
 	it("dispose stops effect from re-running", async () => {

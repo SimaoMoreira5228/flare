@@ -480,7 +480,7 @@ pub fn parse_remote(source: &str, path: &str) -> Result<Vec<RemoteFunction>> {
 		functions.push(RemoteFunction {
 			stable_id: format!("{}_{}", path_hash, name),
 			name,
-			fn_type: fn_type.unwrap(),
+			fn_type: fn_type.unwrap_or(RemoteFnType::Query),
 			params_sig,
 			return_type,
 		});

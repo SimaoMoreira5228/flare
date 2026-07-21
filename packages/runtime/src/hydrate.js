@@ -109,7 +109,12 @@ function createHydrator(Component, opts) {
 				},
 			});
 
-			Component(props || {});
+			try {
+				Component(props || {});
+			} catch (e) {
+				console.error("[flare] Island hydration error:", e);
+				rootNode.innerHTML = `<div data-flare-error>Island failed to hydrate: ${e.message}</div>`;
+			}
 			setHydrationContext(null);
 		});
 

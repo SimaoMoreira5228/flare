@@ -28,7 +28,17 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String], route_
 	if !route_params.is_empty() {
 		dts.push_str("export interface RouteParams {\n");
 		for p in route_params {
-			dts.push_str(&format!("\t{}: string;\n", p));
+			if let Some(idx) = p.find(':') {
+				let name = &p[..idx];
+				let typ = &p[idx + 1..];
+				if !name.is_empty() && !typ.is_empty() {
+					dts.push_str(&format!("\t{}: {};\n", name, typ));
+				} else {
+					dts.push_str(&format!("\t{}: string;\n", p));
+				}
+			} else {
+				dts.push_str(&format!("\t{}: string;\n", p));
+			}
 		}
 		dts.push_str("}\n\n");
 	}

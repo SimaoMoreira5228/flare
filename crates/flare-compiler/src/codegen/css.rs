@@ -106,7 +106,9 @@ impl ScopeVisitor<'_> {
 			.unwrap_or(false);
 
 		for (i, (combinator, compound)) in merged.iter().enumerate() {
-			if i > 0 && let Some(comb) = combinator {
+			if i > 0
+				&& let Some(comb) = combinator
+			{
 				result_components.push(Component::Combinator(*comb));
 			}
 
@@ -233,7 +235,9 @@ impl ScopeVisitor<'_> {
 
 		let mut result = Vec::new();
 		for (i, compound) in compound_slices.iter().enumerate() {
-			if i > 0 && let Some(comb) = combinators.get(i - 1) {
+			if i > 0
+				&& let Some(comb) = combinators.get(i - 1)
+			{
 				result.push(Component::Combinator(*comb));
 			}
 			result.extend(compound.iter().cloned());

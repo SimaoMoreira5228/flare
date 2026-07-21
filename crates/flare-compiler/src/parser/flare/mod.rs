@@ -155,6 +155,11 @@ impl FlParser {
 		lex::advance(&self.chars, &mut self.pos)
 	}
 
+	fn expect_advance(&mut self) -> Result<char> {
+		lex::advance(&self.chars, &mut self.pos)
+			.ok_or_else(|| miette::miette!("Unexpected end of input at position {}", self.pos))
+	}
+
 	fn skip_ws(&mut self) {
 		lex::skip_ws(&self.chars, &mut self.pos)
 	}

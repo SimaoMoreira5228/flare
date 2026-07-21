@@ -12,6 +12,7 @@
 		"./deferred": "./src/deferred.js",
 		"./remote": "./src/remote.js",
 		"./head": "./src/head.js",
+		"./hot": "./src/hot.js",
 		"./test": "./src/test.js"
 	},
 	"files": [
@@ -19,7 +20,8 @@
 	],
 	"scripts": {
 		"test": "vitest run",
-		"test:watch": "vitest"
+		"test:watch": "vitest",
+		"bench": "vitest bench"
 	},
 	"devDependencies": {
 		"happy-dom": "^20.9.0",

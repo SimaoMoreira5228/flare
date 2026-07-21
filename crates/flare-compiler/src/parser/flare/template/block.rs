@@ -37,7 +37,7 @@ pub(crate) fn parse_if_statement(
 	let saved = parser.pos;
 	let mut word = String::new();
 	while parser.peek().map(|c| c.is_alphabetic() || c == '_').unwrap_or(false) {
-		word.push(parser.advance().unwrap());
+		word.push(parser.expect_advance()?);
 	}
 	if word == "else" {
 		parser.skip_ws();
@@ -45,7 +45,7 @@ pub(crate) fn parse_if_statement(
 			let saved2 = parser.pos;
 			let mut next_word = String::new();
 			while parser.peek().map(|c| c.is_alphabetic() || c == '_').unwrap_or(false) {
-				next_word.push(parser.advance().unwrap());
+				next_word.push(parser.expect_advance()?);
 			}
 			if next_word == "if" {
 				parse_if_statement(parser, Some(&mut alternate))?;
@@ -101,7 +101,7 @@ pub(crate) fn parse_for_statement(
 		.map(|c| c.is_alphanumeric() || c == '_' || c == '$')
 		.unwrap_or(false)
 	{
-		item_name.push(parser.advance().unwrap());
+		item_name.push(parser.expect_advance()?);
 	}
 	parser.skip_ws();
 	let mut index_name = None;
@@ -114,14 +114,14 @@ pub(crate) fn parse_for_statement(
 			.map(|c| c.is_alphanumeric() || c == '_' || c == '$')
 			.unwrap_or(false)
 		{
-			idx.push(parser.advance().unwrap());
+			idx.push(parser.expect_advance()?);
 		}
 		index_name = Some(idx);
 		parser.skip_ws();
 	}
 	let mut keyword = String::new();
 	while parser.peek().map(|c| c.is_alphabetic() || c == '_').unwrap_or(false) {
-		keyword.push(parser.advance().unwrap());
+		keyword.push(parser.expect_advance()?);
 	}
 	parser.skip_ws();
 	let mut depth = 1i32;
@@ -249,14 +249,14 @@ pub(crate) fn parse_switch_statement(
 		let saved = parser.pos;
 		let mut kw = String::new();
 		while parser.peek().map(|c| c.is_alphabetic() || c == '_').unwrap_or(false) {
-			kw.push(parser.advance().unwrap());
+			kw.push(parser.expect_advance()?);
 		}
 		match kw.as_str() {
 			"case" => {
 				parser.skip_ws();
 				let mut value = String::new();
 				while parser.peek().is_some() && parser.peek() != Some(':') {
-					value.push(parser.advance().unwrap());
+					value.push(parser.expect_advance()?);
 				}
 				parser.expect_char(':')?;
 				parser.skip_ws();

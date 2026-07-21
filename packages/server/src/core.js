@@ -102,6 +102,22 @@ export class FlareServer {
 	emitHtml(tree, opts = {}) {
 		const headCtx = getHeadContext();
 		const status = opts.status || 200;
+		const nonce = crypto.randomUUID();
+
+		const csp =
+			opts.csp !== false
+				? [
+						`default-src 'self'`,
+						`script-src 'strict-dynamic' 'nonce-${nonce}'`,
+						`style-src 'unsafe-inline'`,
+						`img-src 'self' data:`,
+						`connect-src 'self'`,
+						`frame-ancestors 'none'`,
+						`form-action 'self'`,
+						`base-uri 'none'`,
+						`object-src 'none'`,
+					].join("; ")
+				: null;
 
 		if (opts.partial) {
 			const bodyStream = renderComponent(() => tree, {});
@@ -111,15 +127,21 @@ export class FlareServer {
 				"X-Flare-Meta": JSON.stringify(headCtx?.meta || []),
 				"X-Flare-Links": JSON.stringify(headCtx?.links || []),
 			};
+			if (csp) headers["Content-Security-Policy"] = csp;
 			return new Response(bodyStream, { status, headers });
 		}
 
-		const nonce = crypto.randomUUID();
 		const bodyStream = renderPage(() => tree, { head: headCtx, nonce });
-		const docStream = htmlDocument(bodyStream, { head: headCtx, nonce });
+		const docStream = htmlDocument(bodyStream, {
+			head: headCtx,
+			nonce,
+			csp: csp || undefined,
+		});
+		const headers = { "Content-Type": "text/html" };
+		if (csp) headers["Content-Security-Policy"] = csp;
 		return new Response(docStream, {
 			status,
-			headers: { "Content-Type": "text/html" },
+			headers,
 		});
 	}
 }

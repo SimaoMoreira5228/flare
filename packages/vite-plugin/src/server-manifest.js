@@ -22,7 +22,10 @@ export default function serverManifestPlugin(routesDir) {
 			const manifestItems = routes.map((r) => {
 				const relPath = relative(process.cwd(), r.file);
 				const webPath = relPath.replace(/\\/g, "/");
-				return `  {\n    path: ${JSON.stringify(r.path)},\n    kind: ${JSON.stringify(r.kind)},\n    loadComponent: () => import(${JSON.stringify(`./${webPath}`)}),\n  }`;
+				const paramTypes = r.paramTypes
+					? `,\n    paramTypes: ${JSON.stringify(r.paramTypes)}`
+					: "";
+				return `  {\n    path: ${JSON.stringify(r.path)},\n    kind: ${JSON.stringify(r.kind)},\n    loadComponent: () => import(${JSON.stringify(`./${webPath}`)})${paramTypes}\n  }`;
 			});
 
 			return `
@@ -47,9 +50,31 @@ function scanRoutes(dir, prefix, out) {
 			const kind = detectKind(entry.name);
 			if (!kind) continue;
 			const path = patternToRoute(prefix, entry.name);
-			out.push({ path, kind, file: full });
+			const paramTypes = extractParamTypes(entry.name);
+			out.push({
+				path,
+				kind,
+				file: full,
+				...(paramTypes ? { paramTypes } : {}),
+			});
 		}
 	}
+}
+
+function extractParamTypes(filename) {
+	const sansKind = filename.replace(/^(page|layout|error)\./, "");
+	const extIdx = sansKind.lastIndexOf(".");
+	const stem = extIdx > 0 ? sansKind.slice(0, extIdx) : "";
+	if (!stem) return null;
+	const types = {};
+	const matches = stem.matchAll(/\[([\w:]+)\]/g);
+	for (const m of matches) {
+		const raw = m[1];
+		const name = stripType(raw);
+		const typ = getType(raw);
+		types[name] = typ;
+	}
+	return Object.keys(types).length > 0 ? types : null;
 }
 
 function detectKind(name) {
@@ -59,6 +84,16 @@ function detectKind(name) {
 	return null;
 }
 
+function stripType(param) {
+	const idx = param.indexOf(":");
+	return idx > 0 ? param.slice(0, idx) : param;
+}
+
+function getType(raw) {
+	const idx = raw.indexOf(":");
+	return idx > 0 ? raw.slice(idx + 1) : "string";
+}
+
 function patternToRoute(prefix, filename) {
 	let route = prefix || "/";
 	if (route === "") route = "/";
@@ -66,7 +101,10 @@ function patternToRoute(prefix, filename) {
 	const extIdx = sansKind.lastIndexOf(".");
 	const stem = extIdx > 0 ? sansKind.slice(0, extIdx) : "";
 	if (stem) {
-		const paramRoute = stem.replace(/\[(\w+)\]/g, ":$1");
+		const paramRoute = stem.replace(
+			/\[([\w:]+)\]/g,
+			(_, name) => `:${stripType(name)}`,
+		);
 		route = route === "/" ? `/${paramRoute}` : `${route}/${paramRoute}`;
 	}
 	return route;

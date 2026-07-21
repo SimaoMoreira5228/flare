@@ -12,6 +12,16 @@ pub fn advance(chars: &[char], pos: &mut usize) -> Option<char> {
 	c
 }
 
+pub fn expect_advance(chars: &[char], pos: &mut usize) -> miette::Result<char> {
+	match chars.get(*pos).copied() {
+		Some(c) => {
+			*pos += 1;
+			Ok(c)
+		}
+		None => Err(miette::miette!("Unexpected end of input at position {}", *pos)),
+	}
+}
+
 pub fn skip_ws(chars: &[char], pos: &mut usize) {
 	while let Some(c) = peek(chars, *pos) {
 		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {

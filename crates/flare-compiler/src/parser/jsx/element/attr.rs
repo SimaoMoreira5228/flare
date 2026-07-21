@@ -8,8 +8,20 @@ impl Parser<'_> {
 		props: &mut Vec<PropAssignment>,
 		client_directive: &mut Option<ClientDirective>,
 		is_component: bool,
+		key: &mut Option<String>,
 	) {
 		let attr_name = self.read_ident();
+
+		if attr_name == "key" && !is_component {
+			self.skip_ws();
+			if self.peek() == Some('=') {
+				self.advance();
+				self.skip_ws();
+				*key = Some(self.read_attr_value_internal());
+			}
+			return;
+		}
+
 		if self.peek() == Some(':') {
 			self.advance();
 			let ns_part = self.read_ident();
@@ -61,7 +73,7 @@ impl Parser<'_> {
 			let raw = self.read_attr_value_internal();
 			let attr_value = if attr_name.starts_with("on")
 				&& attr_name.len() > 2
-				&& attr_name.chars().nth(2).unwrap().is_ascii_uppercase()
+				&& attr_name.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase())
 			{
 				AttrValue::Event {
 					event: attr_name[2..].to_lowercase(),

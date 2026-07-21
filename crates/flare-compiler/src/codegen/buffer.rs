@@ -82,8 +82,11 @@ impl CodeBuffer {
 	pub fn into_output(self) -> (String, String) {
 		let js = self.lines.join("\n");
 		let mut map_buf = Vec::new();
-		self.builder.into_sourcemap().to_writer(&mut map_buf).unwrap();
-		(js, String::from_utf8(map_buf).unwrap())
+		if self.builder.into_sourcemap().to_writer(&mut map_buf).is_err() || map_buf.is_empty() {
+			return (js, String::new());
+		}
+		let map_str = String::from_utf8(map_buf).unwrap_or_default();
+		(js, map_str)
 	}
 }
 

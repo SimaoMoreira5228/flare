@@ -2,14 +2,18 @@ import { describe, it, expect } from "vitest";
 import { Router } from "@flare/router";
 
 function makeManifest(routes) {
-	return routes.map((r) => ({
-		path: r.path,
-		kind: r.kind || "page",
-		loadComponent: () =>
-			Promise.resolve({
-				default: r.component || (() => "<!--component-->"),
-			}),
-	}));
+	return routes.map((r) => {
+		const entry = {
+			path: r.path,
+			kind: r.kind || "page",
+			loadComponent: () =>
+				Promise.resolve({
+					default: r.component || (() => "<!--component-->"),
+				}),
+		};
+		if (r.paramTypes) entry.paramTypes = r.paramTypes;
+		return entry;
+	});
 }
 
 describe("Router", () => {
@@ -94,5 +98,54 @@ describe("Router", () => {
 		const router = new Router(makeManifest([{ path: "/", kind: "error" }]));
 		const errComp = await router.resolveError("/some/deep/path");
 		expect(errComp).toBeTruthy();
+	});
+
+	it("coerces number param type", async () => {
+		const router = new Router(
+			makeManifest([
+				{
+					path: "/post/:id",
+					paramTypes: { id: "number" },
+				},
+			]),
+		);
+		const matches = await router.resolve("/post/42");
+		expect(matches).not.toBeNull();
+		expect(typeof matches[0].params.id).toBe("number");
+		expect(matches[0].params.id).toBe(42);
+	});
+
+	it("coerces boolean param type", async () => {
+		const router = new Router(
+			makeManifest([
+				{
+					path: "/active/:flag",
+					paramTypes: { flag: "boolean" },
+				},
+			]),
+		);
+		const matches = await router.resolve("/active/true");
+		expect(matches).not.toBeNull();
+		expect(matches[0].params.flag).toBe(true);
+	});
+
+	it("skips route on coercion failure", async () => {
+		const router = new Router(
+			makeManifest([
+				{
+					path: "/post/:id",
+					paramTypes: { id: "number" },
+				},
+			]),
+		);
+		const matches = await router.resolve("/post/abc");
+		expect(matches).toBeNull();
+	});
+
+	it("keeps string params uncoerced", async () => {
+		const router = new Router(makeManifest([{ path: "/:slug" }]));
+		const matches = await router.resolve("/hello");
+		expect(matches).not.toBeNull();
+		expect(matches[0].params.slug).toBe("hello");
 	});
 });

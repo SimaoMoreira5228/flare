@@ -49,6 +49,7 @@ impl Parser<'_> {
 		let mut attrs = Vec::new();
 		let mut props = Vec::new();
 		let mut client_directive = None;
+		let mut key = None;
 
 		loop {
 			self.skip_ws();
@@ -78,6 +79,7 @@ impl Parser<'_> {
 							tag,
 							attrs,
 							spreads: vec![],
+							key: None,
 							children: Vec::new(),
 							is_static: true,
 							span: Span {
@@ -148,7 +150,7 @@ impl Parser<'_> {
 					}
 				}
 				Some(c) if c.is_alphanumeric() || c == '_' || c == '$' => {
-					self.parse_jsx_attr(&mut attrs, &mut props, &mut client_directive, is_component);
+					self.parse_jsx_attr(&mut attrs, &mut props, &mut client_directive, is_component, &mut key);
 				}
 				_ => {
 					let msg = format!("Unexpected char in JSX attrs: {:?}", self.peek());
@@ -180,6 +182,7 @@ impl Parser<'_> {
 				tag,
 				attrs,
 				spreads: vec![],
+				key,
 				children,
 				is_static,
 				span: Span {

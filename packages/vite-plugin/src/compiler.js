@@ -33,6 +33,7 @@ export function createCompilerClient(opts = {}) {
 	let reqId = 0;
 	let compilerProcess = null;
 	let tempDir = null;
+	let restartTimer = null;
 
 	if (opts.tempDir) {
 		tempDir = opts.tempDir;
@@ -44,9 +45,18 @@ export function createCompilerClient(opts = {}) {
 		}
 	}
 
+	function rejectAllPending(error) {
+		for (const [id, entry] of pending) {
+			pending.delete(id);
+			entry.reject(error);
+		}
+	}
+
 	function spawn() {
 		if (compilerProcess) return compilerProcess;
 		if (!opts.compilerPath) return null;
+
+		clearTimeout(restartTimer);
 
 		const proc = spawnProcess(opts.compilerPath, ["--watch-json"], {
 			stdio: ["pipe", "pipe", "inherit"],
@@ -54,11 +64,11 @@ export function createCompilerClient(opts = {}) {
 
 		proc.on("exit", (_code) => {
 			compilerProcess = null;
-			setTimeout(() => {
-				if (opts.onRestart?.()) {
-					console.warn("[flare] Compiler restarted after exit");
-				}
-			}, 500);
+			rejectAllPending(new Error("Compiler process crashed"));
+			if (opts.onRestart?.()) {
+				console.warn("[flare] Compiler crashed — restarting...");
+				restartTimer = setTimeout(() => spawn(), 500);
+			}
 		});
 
 		let buffer = Buffer.alloc(0);
@@ -107,6 +117,14 @@ export function createCompilerClient(opts = {}) {
 				},
 			});
 
+			const proc = compilerProcess || spawn();
+			if (!proc) {
+				pending.delete(idVal);
+				clearTimeout(timeout);
+				reject(new Error("Compiler not available"));
+				return;
+			}
+
 			const payload =
 				code.length > LARGE_FILE_THRESHOLD && tempDir
 					? {
@@ -123,8 +141,8 @@ export function createCompilerClient(opts = {}) {
 			const buf = Buffer.from(msg);
 			const lenBuf = Buffer.alloc(4);
 			lenBuf.writeUInt32BE(buf.length);
-			compilerProcess.stdin.write(lenBuf);
-			compilerProcess.stdin.write(buf);
+			proc.stdin.write(lenBuf);
+			proc.stdin.write(buf);
 		});
 	}
 
@@ -142,6 +160,7 @@ export function createCompilerClient(opts = {}) {
 	}
 
 	function cleanup() {
+		clearTimeout(restartTimer);
 		if (tempDir?.includes("flare-ipc-")) {
 			try {
 				for (const f of readdirSync(tempDir)) unlinkSync(join(tempDir, f));

@@ -93,6 +93,7 @@ pub struct ElementNode {
 	pub tag: String,
 	pub attrs: Vec<Attribute>,
 	pub spreads: Vec<String>,
+	pub key: Option<String>,
 	pub children: Vec<IRNode>,
 	pub is_static: bool,
 	pub span: Span,

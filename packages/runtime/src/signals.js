@@ -169,6 +169,7 @@ export function $effect(fn, opts = {}) {
 		_dirty: true,
 		_isEffect: true,
 		_schedule: opts.schedule || null,
+		_onError: null,
 		_run: () => {
 			if (typeof cleanup === "function") {
 				cleanup();
@@ -185,6 +186,12 @@ export function $effect(fn, opts = {}) {
 			try {
 				const ret = fn();
 				if (typeof ret === "function") cleanup = ret;
+			} catch (e) {
+				if (typeof eff._onError === "function") {
+					eff._onError(e);
+				} else {
+					console.error("[flare] Unhandled effect error:", e);
+				}
 			} finally {
 				currentEffect = prevEffect;
 				currentOwner = prevOwner;
@@ -210,6 +217,20 @@ export function $effect(fn, opts = {}) {
 	eff._run();
 	return eff;
 }
+
+$effect.onError = (handler) => {
+	return (fn, opts = {}) => {
+		const eff = $effect(() => {
+			try {
+				fn();
+			} catch (e) {
+				handler(e);
+			}
+		}, opts);
+		eff._onError = handler;
+		return eff;
+	};
+};
 
 export function batch(fn) {
 	batchDepth++;

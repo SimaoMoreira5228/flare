@@ -53,6 +53,24 @@ function matchRoute(route, pathname) {
 	return params;
 }
 
+function coerceParam(value, type) {
+	switch (type) {
+		case "number": {
+			const n = Number(value);
+			return isNaN(n)
+				? { error: `Expected number, got "${value}"` }
+				: { value: n };
+		}
+		case "boolean": {
+			if (value === "true" || value === "1") return { value: true };
+			if (value === "false" || value === "0") return { value: false };
+			return { error: `Expected boolean, got "${value}"` };
+		}
+		default:
+			return { value };
+	}
+}
+
 export class Router {
 	constructor(manifest = []) {
 		const errorRoutes = [];
@@ -84,12 +102,37 @@ export class Router {
 		});
 	}
 
+	_coerceParams(route, rawParams) {
+		const types = route.paramTypes || {};
+		const coerced = {};
+		for (const [key, raw] of Object.entries(rawParams)) {
+			const type = types[key];
+			if (type) {
+				const result = coerceParam(raw, type);
+				if (result.error) {
+					return { error: result.error };
+				}
+				coerced[key] = result.value;
+			} else {
+				coerced[key] = raw;
+			}
+		}
+		return { params: coerced };
+	}
+
 	_matchRoute(pathname) {
 		const matches = [];
 		for (const route of this.routes) {
-			const params = matchRoute(route, pathname);
-			if (params !== null) {
-				matches.push({ route, params });
+			const rawParams = matchRoute(route, pathname);
+			if (rawParams !== null) {
+				const coerced = this._coerceParams(route, rawParams);
+				if (coerced.error) {
+					console.warn(
+						`[flare] Route param coercion error for ${route.path}: ${coerced.error}`,
+					);
+					continue;
+				}
+				matches.push({ route, params: coerced.params });
 			}
 		}
 		return matches.length > 0 ? matches : null;

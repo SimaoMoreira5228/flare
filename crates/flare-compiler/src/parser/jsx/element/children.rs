@@ -101,6 +101,21 @@ impl Parser<'_> {
 						}
 					}
 				}
+				Some('<') if self.peek_nth(1) == Some('>') => {
+					self.advance();
+					self.advance();
+					let mut frag_children = Vec::new();
+					self.parse_jsx_children(lowerer, &mut frag_children, true)?;
+					let fid = lowerer.next_id();
+					children.push(IRNode::Fragment(FragmentNode {
+						id: fid,
+						children: frag_children,
+						span: Span {
+							start: self.pos,
+							end: self.pos,
+						},
+					}));
+				}
 				Some('<') => {
 					self.parse_jsx_element_deep(lowerer, Some(children))?;
 				}

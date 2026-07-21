@@ -18,6 +18,7 @@ export function $derived(fn) {
 }
 
 export function $effect() {}
+$effect.onError = () => $effect;
 
 export function $if(condition, consequent, alternate) {
 	const c = condition();
@@ -146,6 +147,12 @@ async function* emitNode(node, signal) {
 		return;
 	}
 	if (node != null && typeof node === "object" && "__flare_html" in node) {
+		if (
+			typeof process !== "undefined" &&
+			process.env.NODE_ENV !== "production"
+		) {
+			console.warn("[flare] {@html} used — ensure content is sanitized");
+		}
 		yield String(node.__flare_html);
 		return;
 	}
