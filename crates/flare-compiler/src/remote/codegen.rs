@@ -30,7 +30,11 @@ pub fn generate_server_registrations(functions: &[RemoteFunction]) -> String {
 	out.push_str("\n\n// Flare Remote Registrations\n");
 	out.push_str("import { registerRemote } from '@flare/server/remote';\n");
 	for f in functions {
-		out.push_str(&format!("registerRemote({:?}, {});\n", f.stable_id, f.name));
+		let params_sig_escaped = f.params_sig.replace('\\', "\\\\").replace('\'', "\\'");
+		out.push_str(&format!(
+			"registerRemote({:?}, {}, {:?});\n",
+			f.stable_id, f.name, params_sig_escaped
+		));
 	}
 	out
 }

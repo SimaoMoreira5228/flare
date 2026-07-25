@@ -16,21 +16,30 @@ export function clearResumableCollector() {
 	_resumableState = null;
 }
 
-export function $signal(initial) {
+export function $signal(name, initial) {
+	if (arguments.length === 1) {
+		initial = name;
+		name = null;
+	}
 	const read = () => initial;
 	read.set = () => {};
 	read.update = () => {};
-	if (_resumableState) {
+	if (_resumableState && name) {
 		_resumableState.signals ??= {};
-		_resumableState.signals[initial] ??= initial;
+		_resumableState.signals[name] = initial;
 	}
 	return read;
 }
 
-export function $derived(fn) {
+export function $derived(name, fn) {
+	if (arguments.length === 1) {
+		fn = name;
+		name = null;
+	}
 	const val = fn();
-	if (_resumableState) {
+	if (_resumableState && name) {
 		_resumableState.derived ??= {};
+		_resumableState.derived[name] = val;
 	}
 	return () => val;
 }
@@ -47,15 +56,6 @@ export function $if(condition, consequent, alternate) {
 export function $each(iterable, _keyFn, mapFn) {
 	const items = iterable();
 	return items.flatMap((item, i) => mapFn(item, i));
-}
-
-export async function _legacy_$await(promiseFn, _pendingFn, thenFn, catchFn) {
-	try {
-		const value = await promiseFn();
-		return thenFn ? thenFn(value) : [];
-	} catch (e) {
-		return catchFn ? catchFn(e) : [];
-	}
 }
 
 export function $await(promiseFn) {

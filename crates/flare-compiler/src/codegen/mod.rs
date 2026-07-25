@@ -9,6 +9,8 @@ pub mod types;
 use buffer::CodeBuffer;
 use miette::Result;
 
+use crate::ir;
+
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub enum BuildTarget {
 	Client,
@@ -90,6 +92,9 @@ pub fn codegen(
 	if scan_result.has_spread && target == BuildTarget::Client {
 		runtime_imports.push("spread".into());
 	}
+	if component.resumable && scan_result.has_events && target == BuildTarget::Client {
+		runtime_imports.push("registerHandler".into());
+	}
 	buf.line_raw(format!(
 		"import {{ {} }} from '{}';",
 		runtime_imports.join(", "),
@@ -106,22 +111,91 @@ pub fn codegen(
 	}
 
 	let scoped_hash = component.styles.iter().find(|s| !s.global).map(|s| s.hash.as_str());
-	emit::emit_hoisted_nodes(&scan_result.hoisted_nodes, &mut buf, target, scoped_hash);
+	let resumable = component.resumable;
+	emit::emit_hoisted_nodes(&scan_result.hoisted_nodes, &mut buf, target, scoped_hash, resumable);
 
+	let mut listener_info: Vec<String> = Vec::new();
 	if component.resumable {
+		let sig_init_list: Vec<String> = component
+			.signals
+			.iter()
+			.map(|sig| {
+				let init = sig.initial_value.as_deref().unwrap_or("undefined");
+				format!(
+					"const {} = $signal({:?}, state?.{} ?? {});",
+					sig.name, sig.name, sig.name, init
+				)
+			})
+			.collect();
+		let derived_body_list: Vec<String> = component
+			.derived
+			.iter()
+			.map(|d| format!("const {} = $derived({:?}, () => ({}));", d.name, d.name, d.body))
+			.collect();
+
+		let mut handler_regs: Vec<String> = Vec::new();
+		let mut hc = 0u32;
+		ir::walk::walk_nodes(&component.root, &mut |n| {
+			if let ir::IRNode::Element(el) = n {
+				for a in &el.attrs {
+					if let ir::AttrValue::Event { event, handler } = &a.value {
+						let hid = format!("h_{}", hc);
+						hc += 1;
+						handler_regs.push(format!("registerHandler({:?}, {});", hid, handler));
+						listener_info.push(format!("{{\"id\":{:?},\"event\":{:?}}}", hid, event));
+					}
+				}
+			}
+		});
+
+		let all_names: Vec<String> = component
+			.signals
+			.iter()
+			.map(|s| s.name.clone())
+			.chain(component.derived.iter().map(|d| d.name.clone()))
+			.collect();
+		let ret_obj = if all_names.is_empty() {
+			String::new()
+		} else {
+			format!("  return {{ {} }};", all_names.join(", "))
+		};
+
+		buf.line_raw("export function __flare_createInstance(state = {}) {");
+		buf.indent();
+		for line in &sig_init_list {
+			buf.line(line);
+		}
+		for line in &derived_body_list {
+			buf.line(line);
+		}
+		for line in &handler_regs {
+			buf.line(line);
+		}
+		if !ret_obj.is_empty() {
+			buf.line_raw(&ret_obj);
+		}
+		buf.dedent();
+		buf.line_raw("}");
+
 		buf.line_raw("function __flare_comp(props = {}) {");
+		buf.indent();
+		if !all_names.is_empty() {
+			buf.line_raw("const __is = __flare_createInstance(props.__flare_state);");
+			buf.line_raw(format!("const {{ {} }} = __is;", all_names.join(", ")));
+		}
 	} else {
 		buf.line_raw("export default function (props = {}) {");
-	}
-	buf.indent();
+		buf.indent();
 
-	for sig in &component.signals {
-		let init = sig.initial_value.clone().unwrap_or_else(|| "undefined".to_string());
-		buf.line(format!("const {} = $signal({});", sig.name, init));
+		for sig in &component.signals {
+			let init = sig.initial_value.clone().unwrap_or_else(|| "undefined".to_string());
+			buf.line(format!("const {} = $signal({});", sig.name, init));
+		}
+		for d in &component.derived {
+			buf.line(format!("const {} = $derived(() => ({}));", d.name, d.body));
+		}
 	}
-	for d in &component.derived {
-		buf.line(format!("const {} = $derived(() => ({}));", d.name, d.body));
-	}
+
 	for e in &component.effects {
 		if e.body.trim().is_empty() {
 			buf.line(format!("// eliminated dead effect: effect_{}", e.id));
@@ -140,7 +214,7 @@ pub fn codegen(
 
 	buf.line("return [");
 	buf.indent();
-	emit::emit_nodes(&component.root, &mut buf, target, scoped_hash, None);
+	emit::emit_nodes(&component.root, &mut buf, target, scoped_hash, None, resumable);
 	buf.dedent();
 	buf.line("];");
 
@@ -157,10 +231,12 @@ pub fn codegen(
 		for d in &component.derived {
 			derived_map.push(format!("\"{}\": \"{}\"", d.name, d.body.replace('"', "\\\"")));
 		}
+		let listeners_json = listener_info.join(", ");
 		buf.line_raw(format!(
-			"__flare_comp.__flare_state = {{ signals: {{ {} }}, derived: {{ {} }} }};",
+			"__flare_comp.__flare_state = {{ signals: {{ {} }}, derived: {{ {} }}, listeners: [{}] }};",
 			signal_map.join(", "),
 			derived_map.join(", "),
+			listeners_json,
 		));
 		buf.line_raw("export default __flare_comp;");
 	}

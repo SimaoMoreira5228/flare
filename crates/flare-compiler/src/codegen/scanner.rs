@@ -7,6 +7,7 @@ pub struct ScanResult {
 	pub has_await: bool,
 	pub has_island: bool,
 	pub has_spread: bool,
+	pub has_events: bool,
 	pub hoisted_nodes: Vec<HoistedNode>,
 }
 
@@ -39,6 +40,9 @@ pub fn scan(nodes: &[IRNode]) -> ScanResult {
 			for a in &el.attrs {
 				if matches!(a.value, AttrValue::Spread(_)) {
 					result.has_spread = true;
+				}
+				if matches!(a.value, AttrValue::Event { .. }) {
+					result.has_events = true;
 				}
 			}
 		}

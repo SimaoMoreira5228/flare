@@ -6,6 +6,7 @@ expression: "&output.js_code"
 import { insert, template, $signal, $if, $each } from '@flare/runtime';
 const __tmpl_4 = template(`<p>Visible content</p>`);
 const __tmpl_6 = template(`<p>Hidden fallback</p>`);
+const __tmpl_10 = template(`<li>Itemitem</li>`);
 export default function (props = {}) {
 	const items = $signal([1, 2, 3]);
 	const visible = $signal(true);
@@ -26,12 +27,7 @@ export default function (props = {}) {
 			const __anchor_11 = document.createComment('each');
 			_el.appendChild(__anchor_11);
 			$each(_el, () => (items()), null, (item) => [
-				(() => {
-					const _el = document.createElement('li');
-					_el.appendChild(document.createTextNode("Item"));
-					insert(_el, () => (item));
-					return _el;
-				})(),
+				__tmpl_10(),
 			], __anchor_11);
 			return _el;
 		})(),

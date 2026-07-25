@@ -6,6 +6,7 @@ expression: "&output.js_code"
 import { insert, template, $signal, $derived } from '@flare/runtime';
 import "./global.css";
 const __tmpl_4 = template(`<h1 data-flare-scope="d4205cef569625c4">Flare Component</h1>`);
+const __tmpl_10 = template(`<p data-flare-scope="d4205cef569625c4">Doubled:doubled()</p>`);
 export default function (props = {}) {
 	const count = $signal(0);
 	const doubled = $derived(() => (count() * 2));
@@ -23,13 +24,7 @@ export default function (props = {}) {
 				insert(_el, () => (count()));
 				return _el;
 			})());
-			_el.appendChild((() => {
-				const _el = document.createElement('p');
-				_el.setAttribute('data-flare-scope', "d4205cef569625c4");
-				_el.appendChild(document.createTextNode("Doubled:"));
-				insert(_el, () => (doubled()));
-				return _el;
-			})());
+			__tmpl_10(),
 			_el.appendChild((() => {
 				const _el = document.createElement('button');
 				_el.addEventListener("click", () => count.set(count() + 1));

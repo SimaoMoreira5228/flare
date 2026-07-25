@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { $signal, $effect } from "../src/signals.js";
+import {
+	$signal,
+	$effect,
+	setResumableValues,
+	clearResumableValues,
+} from "../src/signals.js";
+import { registerHandler, resolveHandler } from "../src/resumable.js";
 
 describe("$signal", () => {
 	it("returns the initial value when called", () => {
@@ -50,5 +56,31 @@ describe("$signal", () => {
 		const obj = { a: 1 };
 		const s = $signal(obj);
 		expect(s()).toBe(obj);
+	});
+});
+
+describe("resumable", () => {
+	it("supports named signal with resumable value", () => {
+		setResumableValues({ signals: { count: 42 } });
+		const s = $signal("count", 0);
+		expect(s()).toBe(42);
+		clearResumableValues();
+	});
+
+	it("ignores resumable values after clear", () => {
+		setResumableValues({ signals: { count: 42 } });
+		clearResumableValues();
+		const s = $signal("count", 0);
+		expect(s()).toBe(0);
+	});
+
+	it("registerHandler stores and resolveHandler retrieves", () => {
+		const fn = () => 42;
+		registerHandler("h_test", fn);
+		expect(resolveHandler("h_test")).toBe(fn);
+	});
+
+	it("resolveHandler returns null for unknown handler", () => {
+		expect(resolveHandler("unknown")).toBeNull();
 	});
 });

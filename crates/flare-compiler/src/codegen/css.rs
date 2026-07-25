@@ -7,6 +7,7 @@ use lightningcss::values::ident::Ident;
 use lightningcss::values::string::CowArcStr;
 use lightningcss::visitor::{Visit, VisitTypes, Visitor};
 use lightningcss::{css_modules, visit_types};
+use parcel_sourcemap::SourceMap;
 use smallvec::smallvec;
 
 use crate::ir::ComponentIR;
@@ -20,16 +21,22 @@ pub fn emit_scoped_css(component: &ComponentIR) -> Option<String> {
 		if s.global {
 			parts.push(s.css.clone());
 		} else {
-			let rewritten = scope_css(&s.css, &s.hash);
-			parts.push(rewritten);
+			let (css, _) = scope_css(&s.css, &s.hash);
+			parts.push(css);
 		}
 	}
 	Some(parts.join("\n"))
 }
 
-fn scope_css(css: &str, hash: &str) -> String {
+fn scope_css(css: &str, hash: &str) -> (String, Option<String>) {
+	let source_path = "style.css";
+	let mut source_map = SourceMap::new("");
+	let idx = source_map.add_source(source_path) as usize;
+	let _ = source_map.set_source_content(idx, css);
+
 	let options = ParserOptions {
 		flags: ParserFlags::NESTING,
+		filename: "style.css".into(),
 		css_modules: Some(css_modules::Config {
 			pattern: css_modules::Pattern {
 				segments: smallvec![css_modules::Segment::Local],
@@ -46,14 +53,17 @@ fn scope_css(css: &str, hash: &str) -> String {
 
 	let mut stylesheet = match StyleSheet::parse(css, options) {
 		Ok(ss) => ss,
-		Err(_) => return css.to_string(),
+		Err(_) => return (css.to_string(), None),
 	};
 
 	let mut visitor = ScopeVisitor { hash };
 	let _ = stylesheet.visit(&mut visitor);
 
 	let result = stylesheet
-		.to_css(PrinterOptions::default())
+		.to_css(PrinterOptions {
+			source_map: Some(&mut source_map),
+			..PrinterOptions::default()
+		})
 		.unwrap_or_else(|_| lightningcss::stylesheet::ToCssResult {
 			code: css.to_string(),
 			exports: None,
@@ -61,7 +71,20 @@ fn scope_css(css: &str, hash: &str) -> String {
 			dependencies: None,
 		});
 
-	result.code
+	let sourcemap_b64 = vlq_to_base64(&mut source_map);
+	let sm_comment = sourcemap_b64
+		.as_ref()
+		.map(|v| format!("\n/*# sourceMappingURL=data:application/json;base64,{} */", v))
+		.unwrap_or_default();
+	(format!("{}{}", result.code, sm_comment), sourcemap_b64)
+}
+
+fn vlq_to_base64(sm: &mut SourceMap) -> Option<String> {
+	let mut buf = Vec::new();
+	if sm.write_vlq(&mut buf).is_err() {
+		return None;
+	}
+	Some(base64_simd::STANDARD.encode_to_string(&buf))
 }
 
 struct ScopeVisitor<'a> {
@@ -283,75 +306,142 @@ mod tests {
 
 	#[test]
 	fn append_scope_to_class() {
-		let r = scope_css(".foo { color: red; }", "abc");
-		assert!(r.contains("data-flare-scope-abc"));
-		assert!(r.contains(".foo"));
+		let (css, sm) = scope_css(".foo { color: red; }", "abc");
+		assert!(css.contains("data-flare-scope-abc"));
+		assert!(css.contains(".foo"));
+		assert!(sm.is_some(), "sourcemap should be present");
 	}
 
 	#[test]
 	fn append_scope_to_element() {
-		let r = scope_css("button { x: 1; }", "h1");
-		assert!(r.contains("data-flare-scope-h1"));
-		assert!(r.contains("button"));
+		let (css, _) = scope_css("button { x: 1; }", "h1");
+		assert!(css.contains("data-flare-scope-h1"));
+		assert!(css.contains("button"));
 	}
 
 	#[test]
 	fn handle_pseudo_classes_with_parens() {
-		let r = scope_css(":is(.a, .b):hover { x: 1; }", "x");
-		assert!(r.contains("data-flare-scope-x"));
-		assert!(r.contains(":is"));
+		let (css, _) = scope_css(":is(.a, .b):hover { x: 1; }", "x");
+		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(":is"));
 	}
 
 	#[test]
 	fn handle_pseudo_element_before() {
-		let r = scope_css(".foo::before { content: \",\"; }", "x");
-		assert!(r.contains("data-flare-scope-x"), "should contain scope attr");
-		let scope_pos = r.find("data-flare-scope-x").unwrap();
-		let before_pos = r.find(":before").unwrap();
-		assert!(scope_pos < before_pos, "scope before :before, got: {:?}", r);
+		let (css, _) = scope_css(".foo::before { content: \",\"; }", "x");
+		assert!(css.contains("data-flare-scope-x"), "should contain scope attr");
+		let scope_pos = css.find("data-flare-scope-x").unwrap();
+		let before_pos = css.find(":before").unwrap();
+		assert!(scope_pos < before_pos, "scope before :before, got: {:?}", css);
 	}
 
 	#[test]
 	fn handle_has_pseudo_class() {
-		let r = scope_css("div:has(> .active) { }", "x");
-		assert!(r.contains("data-flare-scope-x"));
-		assert!(r.contains(":has"));
+		let (css, _) = scope_css("div:has(> .active) { }", "x");
+		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(":has"));
 	}
 
 	#[test]
 	fn at_rule_media_is_not_scoped() {
-		let r = scope_css("@media (min-width: 768px) { .foo { color: red; } }", "x");
-		assert!(r.contains(".foo"));
-		assert!(r.contains("data-flare-scope-x"));
+		let (css, _) = scope_css("@media (min-width: 768px) { .foo { color: red; } }", "x");
+		assert!(css.contains(".foo"));
+		assert!(css.contains("data-flare-scope-x"));
 	}
 
 	#[test]
 	fn at_rule_keyframes_is_not_scoped() {
-		let r = scope_css("@keyframes slide { from { left: 0%; } to { left: 100%; } }", "x");
-		assert!(!r.contains("data-flare-scope-x"));
+		let (css, _) = scope_css("@keyframes slide { from { left: 0%; } to { left: 100%; } }", "x");
+		assert!(!css.contains("data-flare-scope-x"));
 	}
 
 	#[test]
 	fn multiple_rulesets() {
-		let r = scope_css(".a { color: red; } .b { color: blue; }", "x");
-		assert_eq!(r.matches("data-flare-scope-x").count(), 2);
+		let (css, _) = scope_css(".a { color: red; } .b { color: blue; }", "x");
+		assert_eq!(css.matches("data-flare-scope-x").count(), 2);
 	}
 
 	#[test]
 	fn body_is_not_scoped() {
-		let r = scope_css("body { margin: 0; }", "x");
-		assert!(!r.contains("data-flare-scope-x"));
+		let (css, _) = scope_css("body { margin: 0; }", "x");
+		assert!(!css.contains("data-flare-scope-x"));
 	}
 
 	#[test]
 	fn html_is_not_scoped() {
-		let r = scope_css("html { height: 100%; }", "x");
-		assert!(!r.contains("data-flare-scope-x"));
+		let (css, _) = scope_css("html { height: 100%; }", "x");
+		assert!(!css.contains("data-flare-scope-x"));
 	}
 
 	#[test]
 	fn root_is_not_scoped() {
-		let r = scope_css(":root { --color: red; }", "x");
-		assert!(!r.contains("data-flare-scope-x"));
+		let (css, _) = scope_css(":root { --color: red; }", "x");
+		assert!(!css.contains("data-flare-scope-x"));
+	}
+
+	#[test]
+	fn at_layer_passthrough() {
+		let (css, _) = scope_css("@layer base { .foo { color: red; } }", "x");
+		assert!(css.contains("@layer"));
+		assert!(css.contains("data-flare-scope-x"));
+	}
+
+	#[test]
+	fn at_container_passthrough() {
+		let (css, _) = scope_css("@container (min-width: 700px) { .foo { color: red; } }", "x");
+		assert!(css.contains("@container"));
+		assert!(css.contains("data-flare-scope-x"));
+	}
+
+	#[test]
+	fn at_supports_passthrough() {
+		let (css, _) = scope_css("@supports (display: grid) { .foo { display: grid; } }", "x");
+		assert!(css.contains("@supports"));
+		assert!(css.contains("data-flare-scope-x"));
+	}
+
+	#[test]
+	fn global_unscopes_partial_selector() {
+		let (css, _) = scope_css(":global(.foo) .bar { color: red; }", "x");
+		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(".bar"));
+	}
+
+	#[test]
+	fn global_at_start_unscopes_entire_compound() {
+		let (css, _) = scope_css(":global(.foo) { color: red; }", "x");
+		assert!(
+			!css.contains("data-flare-scope-x"),
+			"pure global should not be scoped: {}",
+			css
+		);
+	}
+
+	#[test]
+	fn global_nested_mixed() {
+		let (css, _) = scope_css(".wrapper :global(.theme) .inner { color: red; }", "x");
+		assert!(css.contains("data-flare-scope-x"), "should have scope: {}", css);
+		assert!(css.contains(".wrapper"), "should have .wrapper: {}", css);
+		assert!(css.contains(".inner"), "should have .inner: {}", css);
+	}
+
+	#[test]
+	fn sourcemap_is_valid_base64() {
+		let (_css, sm) = scope_css(".foo { color: red; }", "x");
+		assert!(sm.is_some(), "should produce sourcemap: {:?}", sm);
+		let sm = sm.unwrap();
+		assert!(!sm.is_empty(), "sourcemap should not be empty");
+		assert!(!sm.contains(' '), "base64 should have no spaces: {:?}", sm);
+		assert_eq!(sm.len() % 4, 0, "base64 length should be multiple of 4: {}", sm.len());
+	}
+
+	#[test]
+	fn sourcemap_comment_appended() {
+		let (css, _) = scope_css(".foo { color: red; }", "x");
+		assert!(
+			css.contains("sourceMappingURL=data:application/json;base64,"),
+			"should have inline sourcemap comment: {}",
+			css
+		);
 	}
 }

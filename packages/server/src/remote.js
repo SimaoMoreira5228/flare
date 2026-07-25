@@ -60,14 +60,69 @@ export function prerender(schema, fn) {
 	});
 }
 
-export function registerRemote(id, handler) {
+export function registerRemote(id, handler, paramsSig) {
 	const entry = handlers.get(handler.name);
 	if (entry) {
 		handlers.delete(handler.name);
-		handlers.set(id, entry);
+		handlers.set(id, { ...entry, paramsSig });
 	} else {
-		handlers.set(id, { fn: handler, opts: { type: "unknown" } });
+		handlers.set(id, { fn: handler, opts: { type: "unknown" }, paramsSig });
 	}
+}
+
+function validateArgsBySig(paramsSig, args) {
+	if (!paramsSig) return null;
+	const parts = splitParams(paramsSig);
+	for (let i = 0; i < parts.length; i++) {
+		const p = parts[i].trim();
+		if (!p) continue;
+		if (p.startsWith("...")) continue;
+		const colon = p.indexOf(":");
+		if (colon === -1) continue;
+		const namePart = p.slice(0, colon).trim();
+		const optional = namePart.endsWith("?");
+		const typeName = p.slice(colon + 1).trim();
+		const val = args[i];
+		if (val === undefined && optional) continue;
+		const baseType = typeName
+			.replace("[]", "")
+			.replace("| null", "")
+			.replace("| undefined", "")
+			.trim();
+		if (baseType === "string" && typeof val !== "string") {
+			return [
+				{ message: `Expected string for "${namePart}", got ${typeof val}` },
+			];
+		}
+		if (baseType === "number" && typeof val !== "number") {
+			return [
+				{ message: `Expected number for "${namePart}", got ${typeof val}` },
+			];
+		}
+		if (baseType === "boolean" && typeof val !== "boolean") {
+			return [
+				{ message: `Expected boolean for "${namePart}", got ${typeof val}` },
+			];
+		}
+	}
+	return null;
+}
+
+function splitParams(sig) {
+	const parts = [];
+	let depth = 0;
+	let start = 0;
+	for (let i = 0; i < sig.length; i++) {
+		const c = sig[i];
+		if (c === "{" || c === "[" || c === "(") depth++;
+		else if (c === "}" || c === "]" || c === ")") depth--;
+		else if (c === "," && depth === 0) {
+			parts.push(sig.slice(start, i));
+			start = i + 1;
+		}
+	}
+	if (start < sig.length) parts.push(sig.slice(start));
+	return parts;
 }
 
 function register(name, fn, opts) {
@@ -124,10 +179,20 @@ export async function dispatchRemote(name, args) {
 			body: { error: "Not found" },
 		};
 	}
+	const sigIssues = validateArgsBySig(entry.paramsSig, args || []);
+	if (sigIssues) {
+		return {
+			status: 422,
+			body: { error: "Type validation failed", issues: sigIssues },
+		};
+	}
 	if (entry.opts.schema && args.length > 0) {
 		const issues = await validateArgs(entry.opts.schema, args);
 		if (issues) {
-			return { status: 422, body: { error: "Validation failed", issues } };
+			return {
+				status: 422,
+				body: { error: "Schema validation failed", issues },
+			};
 		}
 	}
 	try {

@@ -91,9 +91,10 @@ export default function flarePlugin(opts = {}) {
 				];
 				const matches = [];
 				for (const re of patterns) {
-					let m;
-					while ((m = re.exec(code)) !== null) {
+					let m = re.exec(code);
+					while (m !== null) {
 						matches.push(m[0].trim());
+						m = re.exec(code);
 					}
 				}
 				if (matches.length > 0) {

@@ -1,4 +1,13 @@
-export { $signal, $derived, $effect, batch, root, untrack } from "./signals.js";
+export {
+	$signal,
+	$derived,
+	$effect,
+	batch,
+	root,
+	untrack,
+	setResumableValues,
+	clearResumableValues,
+} from "./signals.js";
 export {
 	mount,
 	insert,

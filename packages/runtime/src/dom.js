@@ -5,9 +5,14 @@ let hydration = null;
 export function setHydrationContext(ctx) {
 	hydration = ctx;
 }
+const _templateCache = new Map();
 export function template(html) {
-	const t = document.createElement("template");
-	t.innerHTML = html;
+	if (!_templateCache.has(html)) {
+		const t = document.createElement("template");
+		t.innerHTML = html;
+		_templateCache.set(html, t);
+	}
+	const t = _templateCache.get(html);
 	return () => {
 		if (hydration?.claim) {
 			const node = hydration.claim();
@@ -73,7 +78,6 @@ function reconcileArrays(parent, a, b, anchor) {
 	let bEnd = b.length;
 	let aStart = 0;
 	let bStart = 0;
-	let map = null;
 
 	while (aStart < aEnd && bStart < bEnd && a[aStart] === b[bStart]) {
 		aStart++;
@@ -94,8 +98,15 @@ function reconcileArrays(parent, a, b, anchor) {
 		for (let i = aStart; i < aEnd; i++) {
 			a[i].remove();
 		}
+	} else if (aEnd - aStart <= 2 && bEnd - bStart <= 2) {
+		for (let i = bStart; i < bEnd; i++) {
+			parent.insertBefore(b[i], bEnd < b.length ? b[bEnd] : anchor);
+		}
+		for (let i = aStart; i < aEnd; i++) {
+			if (!b.includes(a[i])) a[i].remove();
+		}
 	} else {
-		map = new Map();
+		const map = new Map();
 		for (let i = aStart; i < aEnd; i++) {
 			map.set(a[i], i);
 		}
@@ -104,13 +115,10 @@ function reconcileArrays(parent, a, b, anchor) {
 
 		for (let i = bEnd - 1; i >= bStart; i--) {
 			const node = b[i];
-			const oldIndex = map.get(node);
-			if (oldIndex !== undefined) {
+			if (map.has(node)) {
 				map.delete(node);
-				parent.insertBefore(node, nextNode);
-			} else {
-				parent.insertBefore(node, nextNode);
 			}
+			parent.insertBefore(node, nextNode);
 			nextNode = node;
 		}
 

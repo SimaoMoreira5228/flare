@@ -4,8 +4,14 @@ import {
 	$effect,
 	batch,
 	root as createRoot,
+	setResumableValues,
 } from "./signals.js";
 import { setHydrationContext, insert } from "./dom.js";
+import {
+	isResumable,
+	getResumableState,
+	resumeComponent,
+} from "./resumable.js";
 
 export { $signal, $derived, $effect, batch };
 
@@ -109,12 +115,25 @@ function createHydrator(Component, opts) {
 				},
 			});
 
+			const resumable = isResumable();
 			try {
-				Component(props || {});
+				if (
+					resumable &&
+					typeof Component.__flare_createInstance === "function"
+				) {
+					const state = getResumableState();
+					resumeComponent(rootNode, Component, state);
+				} else {
+					if (resumable) {
+						setResumableValues(getResumableState());
+					}
+					Component(props || {});
+				}
 			} catch (e) {
 				console.error("[flare] Island hydration error:", e);
-				rootNode.innerHTML = `<div data-flare-error>Island failed to hydrate: ${e.message}</div>`;
+				rootNode.innerHTML = `<div data-flare-error>Island failed to hydrate: ${e.message}`;
 			}
+			clearResumableValues();
 			setHydrationContext(null);
 		});
 

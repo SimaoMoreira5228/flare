@@ -8,20 +8,27 @@ use crate::ir::*;
 pub struct AnalysisResult {
 	pub component: ComponentIR,
 	pub signal_readers: HashMap<NodeId, Vec<NodeId>>,
+	pub derived_readers: HashMap<NodeId, Vec<NodeId>>,
 	pub props: HashSet<String>,
 }
 
 pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 	let signal_names: HashMap<String, NodeId> = component.signals.iter().map(|s| (s.name.clone(), s.id)).collect();
+	let derived_names: HashMap<String, NodeId> = component.derived.iter().map(|d| (d.name.clone(), d.id)).collect();
 
 	let mut signal_readers: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+	let mut derived_readers: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
 	let mut props: HashSet<String> = HashSet::new();
 
 	let mut walk = |node: &IRNode| {
 		let nid = node.id();
-		let deps = resolve_node_dependencies(node, &signal_names);
-		for &dep_sig_id in &deps {
+		let sig_deps = resolve_node_dependencies(node, &signal_names);
+		for &dep_sig_id in &sig_deps {
 			signal_readers.entry(dep_sig_id).or_default().push(nid);
+		}
+		let derived_deps = resolve_node_dependencies(node, &derived_names);
+		for &dep_derived_id in &derived_deps {
+			derived_readers.entry(dep_derived_id).or_default().push(nid);
 		}
 
 		match node {
@@ -66,22 +73,31 @@ pub fn analyze(component: ComponentIR) -> Result<AnalysisResult> {
 	crate::ir::walk::walk_nodes(&component.root, &mut walk);
 
 	for d in &component.derived {
-		let deps = extract_signal_ids_from_expr(&d.body, &signal_names);
-		for &dep_sig_id in &deps {
+		let sig_deps = extract_signal_ids_from_expr(&d.body, &signal_names);
+		for &dep_sig_id in &sig_deps {
 			signal_readers.entry(dep_sig_id).or_default().push(d.id);
+		}
+		let derived_deps = extract_signal_ids_from_expr(&d.body, &derived_names);
+		for &dep_derived_id in &derived_deps {
+			derived_readers.entry(dep_derived_id).or_default().push(d.id);
 		}
 	}
 
 	for e in &component.effects {
-		let deps = extract_signal_ids_from_expr(&e.body, &signal_names);
-		for &dep_sig_id in &deps {
+		let sig_deps = extract_signal_ids_from_expr(&e.body, &signal_names);
+		for &dep_sig_id in &sig_deps {
 			signal_readers.entry(dep_sig_id).or_default().push(e.id);
+		}
+		let derived_deps = extract_signal_ids_from_expr(&e.body, &derived_names);
+		for &dep_derived_id in &derived_deps {
+			derived_readers.entry(dep_derived_id).or_default().push(e.id);
 		}
 	}
 
 	Ok(AnalysisResult {
 		component,
 		signal_readers,
+		derived_readers,
 		props,
 	})
 }

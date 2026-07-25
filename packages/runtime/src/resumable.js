@@ -28,36 +28,28 @@ export function getResumableState() {
 	}
 }
 
-export function resumeComponent(Component, opts = {}) {
-	const state = getResumableState();
-	if (!state) {
-		return () => {};
-	}
+export function clearHandlers() {
+	_handlerTable.clear();
+}
 
-	const rootNode =
-		document.querySelector(
-			`[data-flare-island="${opts.id || Component.name || "root"}"]`,
-		) || document.getElementById("app");
-
-	if (!rootNode) return () => {};
-
-	if (state.listeners) {
-		for (const listener of state.listeners) {
-			const el = rootNode.querySelector(listener.selector);
-			if (el && typeof listener.handler === "string") {
-				const handler = resolveHandler(listener.handler);
-				if (handler) {
-					el.addEventListener(listener.event, handler);
-				} else {
-					console.warn("[flare] Unknown resumable handler:", listener.handler);
-				}
+export function resumeComponent(rootNode, Component, state) {
+	if (!Component.__flare_createInstance) return;
+	const inst = Component.__flare_createInstance(state || {});
+	const els = rootNode.querySelectorAll("[data-flare-handler-id]");
+	for (const el of els) {
+		const handlerId = el.getAttribute("data-flare-handler-id");
+		const event = el.getAttribute("data-flare-event");
+		if (handlerId && event) {
+			const handler = resolveHandler(handlerId);
+			if (handler) {
+				el.addEventListener(event, handler);
+			} else {
+				console.warn("[flare] Unknown resumable handler:", handlerId);
 			}
 		}
 	}
-
 	rootNode.setAttribute("data-flare-resumed", "");
-
-	return () => {};
+	return inst;
 }
 
 export function attachListener(el, event, handler) {

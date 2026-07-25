@@ -48,8 +48,23 @@ export function root(fn) {
 	}
 }
 
-export function $signal(initial) {
-	let value = initial;
+let _resumableValues = null;
+export function setResumableValues(state) {
+	_resumableValues = state?.signals || null;
+}
+export function clearResumableValues() {
+	_resumableValues = null;
+}
+
+export function $signal(name, initial) {
+	if (arguments.length === 1) {
+		initial = name;
+		name = null;
+	}
+	let value =
+		_resumableValues && name && name in _resumableValues
+			? _resumableValues[name]
+			: initial;
 	const subs = new Set();
 
 	const read = () => {
@@ -72,7 +87,7 @@ export function $signal(initial) {
 					} else {
 						pendingEffects.add(sub);
 					}
-				} else {
+				} else if (sub._subscribers && sub._subscribers.size > 0) {
 					sub._run();
 				}
 			}
@@ -101,6 +116,7 @@ export function $derived(fn) {
 		_subs: new Set(),
 		_cleanups: [],
 		_dirty: true,
+		_subscribers: subs,
 		_run: () => {
 			if (_derivedStack > 32) {
 				console.error("[flare] Circular dependency detected in $derived");
@@ -133,7 +149,7 @@ export function $derived(fn) {
 						} else {
 							pendingEffects.add(sub);
 						}
-					} else {
+					} else if (sub._subscribers && sub._subscribers.size > 0) {
 						sub._run();
 					}
 				}

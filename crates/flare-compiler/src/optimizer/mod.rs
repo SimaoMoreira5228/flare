@@ -21,8 +21,14 @@ impl OptimizedIR {
 
 pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 	let mut component = analysis.component;
+	let signal_names: HashSet<String> = component.signals.iter().map(|s| s.name.clone()).collect();
 
-	optimize_impl(&mut component, &analysis.signal_readers);
+	optimize_impl(
+		&mut component,
+		&analysis.signal_readers,
+		&analysis.derived_readers,
+		&signal_names,
+	);
 
 	Ok(OptimizedIR {
 		component,
@@ -30,10 +36,20 @@ pub fn optimize(analysis: AnalysisResult) -> Result<OptimizedIR> {
 	})
 }
 
-fn optimize_impl(component: &mut ComponentIR, signal_readers: &HashMap<NodeId, Vec<NodeId>>) {
+fn optimize_impl(
+	component: &mut ComponentIR,
+	signal_readers: &HashMap<NodeId, Vec<NodeId>>,
+	derived_readers: &HashMap<NodeId, Vec<NodeId>>,
+	signal_names: &HashSet<String>,
+) {
 	eliminate_dead_signals(component, signal_readers);
+	eliminate_dead_derived(component, derived_readers);
+	propagate_signal_to_text(component, signal_names);
+	inline_single_reader_derived(component, derived_readers);
 	collapse_adjacent_text(component);
 	eliminate_dead_effects(component);
+	eliminate_dead_branches(&mut component.root);
+	eliminate_dead_imports(component, signal_names);
 	mark_hoistable_nodes(&mut component.root);
 }
 
@@ -93,6 +109,206 @@ fn eliminate_dead_signals(component: &mut ComponentIR, signal_readers: &HashMap<
 	component
 		.signals
 		.retain(|s| signal_readers.get(&s.id).is_some_and(|r| !r.is_empty()));
+}
+
+fn eliminate_dead_derived(component: &mut ComponentIR, derived_readers: &HashMap<NodeId, Vec<NodeId>>) {
+	component
+		.derived
+		.retain(|d| derived_readers.get(&d.id).is_some_and(|r| !r.is_empty()));
+}
+
+fn propagate_signal_to_text(component: &mut ComponentIR, signal_names: &HashSet<String>) {
+	walk::walk_nodes_mut(&mut component.root, &mut |node| {
+		if let IRNode::ReactiveText(rt) = node {
+			let has_signal_ref = signal_names
+				.iter()
+				.any(|name| crate::ir::utils::is_signal_referenced(&rt.expression, name));
+			if !has_signal_ref {
+				*node = IRNode::Text(TextNode {
+					id: rt.id,
+					value: rt.expression.clone(),
+					span: rt.span,
+				});
+			}
+		}
+	});
+}
+
+fn eliminate_dead_branches(nodes: &mut Vec<IRNode>) {
+	let mut i = 0;
+	while i < nodes.len() {
+		match &nodes[i] {
+			IRNode::BlockIf(b) if b.condition.trim() == "true" || b.condition.trim() == "1" => {
+				let mut replacement = b.consequent.clone();
+				eliminate_dead_branches(&mut replacement);
+				nodes.splice(i..=i, replacement);
+				i += 1;
+				continue;
+			}
+			IRNode::BlockIf(b)
+				if b.condition.trim() == "false"
+					|| b.condition.trim() == "0"
+					|| b.condition.trim() == "null"
+					|| b.condition.trim() == "undefined" =>
+			{
+				let mut replacement = b.alternate.clone();
+				eliminate_dead_branches(&mut replacement);
+				nodes.splice(i..=i, replacement);
+				i += 1;
+				continue;
+			}
+			_ => {}
+		}
+		match &mut nodes[i] {
+			IRNode::Element(el) => eliminate_dead_branches(&mut el.children),
+			IRNode::Component(c) => eliminate_dead_branches(&mut c.children),
+			IRNode::Fragment(f) => eliminate_dead_branches(&mut f.children),
+			IRNode::BlockIf(b) => {
+				eliminate_dead_branches(&mut b.consequent);
+				eliminate_dead_branches(&mut b.alternate);
+			}
+			IRNode::BlockEach(e) => eliminate_dead_branches(&mut e.body),
+			IRNode::BlockAwait(a) => {
+				eliminate_dead_branches(&mut a.pending);
+				eliminate_dead_branches(&mut a.then_body);
+				eliminate_dead_branches(&mut a.catch_body);
+			}
+			IRNode::BlockWhile(w) => eliminate_dead_branches(&mut w.body),
+			IRNode::BlockSwitch(s) => {
+				for c in &mut s.cases {
+					eliminate_dead_branches(&mut c.body);
+				}
+			}
+			IRNode::Slot(s) => eliminate_dead_branches(&mut s.fallback),
+			_ => {}
+		}
+		i += 1;
+	}
+}
+
+fn inline_single_reader_derived(component: &mut ComponentIR, derived_readers: &HashMap<NodeId, Vec<NodeId>>) {
+	let effect_ids: HashSet<NodeId> = component.effects.iter().map(|e| e.id).collect();
+	let mut inlinable: Vec<usize> = Vec::new();
+	for (i, d) in component.derived.iter().enumerate() {
+		if let Some(readers) = derived_readers.get(&d.id)
+			&& readers.len() == 1
+			&& effect_ids.contains(&readers[0])
+		{
+			inlinable.push(i);
+		}
+	}
+	for i in inlinable.into_iter().rev() {
+		let d = &component.derived[i];
+		let reader_id = derived_readers[&d.id][0];
+		if let Some(eff) = component.effects.iter_mut().find(|e| e.id == reader_id) {
+			eff.body = replace_derived_ref(&eff.body, &d.name, &d.body);
+			component.derived.remove(i);
+		}
+	}
+}
+
+fn replace_derived_ref(expr: &str, name: &str, body: &str) -> String {
+	let name_call = format!("{}()", name);
+	let mut result = String::new();
+	let mut i = 0;
+	let expr_bytes = expr.as_bytes();
+	while i < expr.len() {
+		if expr[i..].starts_with(&name_call) {
+			let before = if i == 0 { b' ' } else { expr_bytes[i - 1] };
+			if !before.is_ascii_alphanumeric() && before != b'_' && before != b'$' {
+				result.push_str(&format!("({})", body));
+				i += name_call.len();
+				continue;
+			}
+		}
+		result.push(expr_bytes[i] as char);
+		i += 1;
+	}
+	result
+}
+
+fn eliminate_dead_imports(component: &mut ComponentIR, _signal_names: &HashSet<String>) {
+	let all_code: String = {
+		let mut parts = Vec::new();
+		for sig in &component.signals {
+			if let Some(ref init) = sig.initial_value {
+				parts.push(init.clone());
+			}
+		}
+		for d in &component.derived {
+			parts.push(d.body.clone());
+		}
+		for e in &component.effects {
+			parts.push(e.body.clone());
+		}
+		for a in &component.awaits {
+			parts.push(a.body.clone());
+		}
+		for js in &component.raw_js {
+			parts.push(js.clone());
+		}
+		collect_text_from_nodes(&component.root, &mut parts);
+		parts.join(" ")
+	};
+
+	component.imports.retain(|imp| {
+		let names: Vec<String> = imp
+			.split(['{', '}', ',', ';', '\'', '"'])
+			.filter_map(|s| {
+				let s = s.trim();
+				if s.is_empty()
+					|| s.starts_with("import")
+					|| s.starts_with("from")
+					|| s.starts_with('.')
+					|| s.starts_with('/')
+					|| s.starts_with('@')
+				{
+					return None;
+				}
+				let name = s
+					.chars()
+					.take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+					.collect::<String>();
+				if name.is_empty() { None } else { Some(name) }
+			})
+			.collect();
+		if names.is_empty() {
+			return true;
+		}
+		names
+			.iter()
+			.any(|name| crate::ir::utils::is_signal_referenced(&all_code, name))
+	});
+}
+
+fn collect_text_from_nodes(nodes: &[IRNode], acc: &mut Vec<String>) {
+	for node in nodes {
+		match node {
+			IRNode::Text(t) => acc.push(t.value.clone()),
+			IRNode::ReactiveText(rt) => acc.push(rt.expression.clone()),
+			IRNode::UnsafeHtml(uh) => acc.push(uh.expression.clone()),
+			IRNode::Element(el) => collect_text_from_nodes(&el.children, acc),
+			IRNode::Component(c) => collect_text_from_nodes(&c.children, acc),
+			IRNode::Fragment(f) => collect_text_from_nodes(&f.children, acc),
+			IRNode::BlockIf(b) => {
+				collect_text_from_nodes(&b.consequent, acc);
+				collect_text_from_nodes(&b.alternate, acc);
+			}
+			IRNode::BlockEach(e) => collect_text_from_nodes(&e.body, acc),
+			IRNode::BlockAwait(a) => {
+				collect_text_from_nodes(&a.pending, acc);
+				collect_text_from_nodes(&a.then_body, acc);
+				collect_text_from_nodes(&a.catch_body, acc);
+			}
+			IRNode::BlockWhile(w) => collect_text_from_nodes(&w.body, acc),
+			IRNode::BlockSwitch(s) => {
+				for c in &s.cases {
+					collect_text_from_nodes(&c.body, acc);
+				}
+			}
+			IRNode::Slot(s) => collect_text_from_nodes(&s.fallback, acc),
+		}
+	}
 }
 
 fn collapse_adjacent_text(component: &mut ComponentIR) {
@@ -199,7 +415,7 @@ mod tests {
 		};
 		let mut readers = HashMap::new();
 		readers.insert(1, vec![10]);
-		optimize_impl(&mut component, &readers);
+		optimize_impl(&mut component, &readers, &HashMap::new(), &HashSet::new());
 		assert_eq!(component.signals.len(), 1);
 		assert_eq!(component.signals[0].name, "used");
 	}
@@ -232,7 +448,7 @@ mod tests {
 			resumable: false,
 		};
 		let readers = HashMap::new();
-		optimize_impl(&mut component, &readers);
+		optimize_impl(&mut component, &readers, &HashMap::new(), &HashSet::new());
 		assert_eq!(component.effects.len(), 1);
 		assert_eq!(component.effects[0].id, 3);
 	}
@@ -263,7 +479,7 @@ mod tests {
 			resumable: false,
 		};
 		let readers = HashMap::new();
-		optimize_impl(&mut component, &readers);
+		optimize_impl(&mut component, &readers, &HashMap::new(), &HashSet::new());
 		assert_eq!(component.root.len(), 1);
 		if let IRNode::Text(t) = &component.root[0] {
 			assert_eq!(t.value, "Hello World");
@@ -354,7 +570,7 @@ mod tests {
 		let mut readers = HashMap::new();
 		readers.insert(1, vec![10]);
 		readers.insert(2, vec![10]);
-		optimize_impl(&mut component, &readers);
+		optimize_impl(&mut component, &readers, &HashMap::new(), &HashSet::new());
 		assert_eq!(component.signals.len(), 2);
 	}
 
@@ -389,10 +605,157 @@ mod tests {
 			resumable: false,
 		};
 		let readers = HashMap::new();
-		optimize_impl(&mut component, &readers);
+		optimize_impl(&mut component, &readers, &HashMap::new(), &HashSet::new());
 		assert_eq!(component.root.len(), 1);
 		if let IRNode::Text(t) = &component.root[0] {
 			assert_eq!(t.value, "abc");
 		}
+	}
+
+	#[test]
+	fn eliminate_dead_derived_removes_unread() {
+		let mut component = ComponentIR {
+			source: String::new(),
+			signals: vec![],
+			root: vec![],
+			derived: vec![
+				DerivedDecl {
+					id: 1,
+					name: "used".into(),
+					body: "1 + 1".into(),
+				},
+				DerivedDecl {
+					id: 2,
+					name: "unused".into(),
+					body: "2 + 2".into(),
+				},
+			],
+			effects: vec![],
+			awaits: vec![],
+			imports: vec![],
+			raw_js: vec![],
+			styles: vec![],
+			resumable: false,
+		};
+		let mut readers = HashMap::new();
+		readers.insert(1, vec![10]);
+		optimize_impl(&mut component, &HashMap::new(), &readers, &HashSet::new());
+		assert_eq!(component.derived.len(), 1);
+		assert_eq!(component.derived[0].name, "used");
+	}
+
+	#[test]
+	fn propagate_signal_to_text_after_dead_elim() {
+		let mut component = ComponentIR {
+			source: String::new(),
+			signals: vec![],
+			root: vec![IRNode::ReactiveText(ReactiveTextNode {
+				id: 1,
+				expression: "count()".into(),
+				span: Span::default(),
+			})],
+			derived: vec![],
+			effects: vec![],
+			awaits: vec![],
+			imports: vec![],
+			raw_js: vec![],
+			styles: vec![],
+			resumable: false,
+		};
+		let names: HashSet<String> = HashSet::new();
+		propagate_signal_to_text(&mut component, &names);
+		assert!(matches!(&component.root[0], IRNode::Text(_)));
+	}
+
+	#[test]
+	fn propagate_signal_to_text_keeps_reactive_when_signal_in_set() {
+		let mut component = ComponentIR {
+			source: String::new(),
+			signals: vec![SignalDecl {
+				id: 1,
+				name: "count".into(),
+				initial_value: Some("0".into()),
+			}],
+			root: vec![IRNode::ReactiveText(ReactiveTextNode {
+				id: 2,
+				expression: "count()".into(),
+				span: Span::default(),
+			})],
+			derived: vec![],
+			effects: vec![],
+			awaits: vec![],
+			imports: vec![],
+			raw_js: vec![],
+			styles: vec![],
+			resumable: false,
+		};
+		let names: HashSet<String> = ["count".into()].into();
+		propagate_signal_to_text(&mut component, &names);
+		assert!(matches!(&component.root[0], IRNode::ReactiveText(_)));
+	}
+
+	#[test]
+	fn dead_branch_eliminates_false_branch() {
+		let mut nodes = vec![IRNode::BlockIf(BlockIf {
+			id: 1,
+			condition: "false".into(),
+			consequent: vec![IRNode::Text(TextNode {
+				id: 2,
+				value: "yes".into(),
+				span: Span::default(),
+			})],
+			alternate: vec![IRNode::Text(TextNode {
+				id: 3,
+				value: "no".into(),
+				span: Span::default(),
+			})],
+			span: Span::default(),
+		})];
+		eliminate_dead_branches(&mut nodes);
+		assert_eq!(nodes.len(), 1);
+		if let IRNode::Text(t) = &nodes[0] {
+			assert_eq!(t.value, "no");
+		} else {
+			panic!("expected text node, got {:?}", nodes[0]);
+		}
+	}
+
+	#[test]
+	fn dead_branch_eliminates_true_branch() {
+		let mut nodes = vec![IRNode::BlockIf(BlockIf {
+			id: 1,
+			condition: "true".into(),
+			consequent: vec![IRNode::Text(TextNode {
+				id: 2,
+				value: "yes".into(),
+				span: Span::default(),
+			})],
+			alternate: vec![],
+			span: Span::default(),
+		})];
+		eliminate_dead_branches(&mut nodes);
+		assert_eq!(nodes.len(), 1);
+		if let IRNode::Text(t) = &nodes[0] {
+			assert_eq!(t.value, "yes");
+		}
+	}
+
+	#[test]
+	fn dead_import_removes_unreferenced() {
+		let mut component = ComponentIR {
+			source: String::new(),
+			signals: vec![],
+			root: vec![],
+			derived: vec![],
+			effects: vec![],
+			awaits: vec![],
+			imports: vec!["import { foo } from './bar'".into(), "import { used } from './baz'".into()],
+			raw_js: vec!["used()".into()],
+			styles: vec![],
+			resumable: false,
+		};
+		eliminate_dead_imports(&mut component, &HashSet::new());
+		assert_eq!(component.imports.len(), 1);
+		assert!(component.imports[0].contains("used"));
 	}
 }

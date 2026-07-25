@@ -32,6 +32,38 @@ where
 	}
 }
 
+pub fn walk_nodes_mut<F>(nodes: &mut [IRNode], f: &mut F)
+where
+	F: FnMut(&mut IRNode),
+{
+	for node in nodes.iter_mut() {
+		f(node);
+		match node {
+			IRNode::Element(n) => walk_nodes_mut(&mut n.children, f),
+			IRNode::Component(n) => walk_nodes_mut(&mut n.children, f),
+			IRNode::Fragment(n) => walk_nodes_mut(&mut n.children, f),
+			IRNode::BlockIf(n) => {
+				walk_nodes_mut(&mut n.consequent, f);
+				walk_nodes_mut(&mut n.alternate, f);
+			}
+			IRNode::BlockEach(n) => walk_nodes_mut(&mut n.body, f),
+			IRNode::BlockAwait(n) => {
+				walk_nodes_mut(&mut n.pending, f);
+				walk_nodes_mut(&mut n.then_body, f);
+				walk_nodes_mut(&mut n.catch_body, f);
+			}
+			IRNode::BlockWhile(n) => walk_nodes_mut(&mut n.body, f),
+			IRNode::BlockSwitch(n) => {
+				for c in &mut n.cases {
+					walk_nodes_mut(&mut c.body, f);
+				}
+			}
+			IRNode::Slot(n) => walk_nodes_mut(&mut n.fallback, f),
+			_ => {}
+		}
+	}
+}
+
 pub fn flatten_nodes<'a>(nodes: &'a [IRNode], acc: &mut Vec<&'a IRNode>) {
 	for node in nodes {
 		acc.push(node);

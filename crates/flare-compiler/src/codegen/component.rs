@@ -3,7 +3,13 @@ use super::emit::emit_nodes;
 use crate::codegen::BuildTarget;
 use crate::ir::*;
 
-pub fn emit_component(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildTarget, scoped_hash: Option<&str>) {
+pub fn emit_component(
+	comp: &ComponentNode,
+	buf: &mut CodeBuffer,
+	target: BuildTarget,
+	scoped_hash: Option<&str>,
+	resumable: bool,
+) {
 	let has_children = !comp.children.is_empty();
 
 	if target == BuildTarget::Client {
@@ -18,7 +24,7 @@ pub fn emit_component(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildT
 				buf.line(format!("hydrate({}, {{ client: {:?}, props: {{", comp.name, dir_str));
 				buf.indent();
 				emit_component_props(comp, buf);
-				emit_children_prop(comp, buf, target, scoped_hash);
+				emit_children_prop(comp, buf, target, scoped_hash, resumable);
 				buf.dedent();
 				buf.line("}}),");
 			} else {
@@ -49,7 +55,7 @@ pub fn emit_component(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildT
 			buf.line(format!("renderComponent({}, {{", comp.name));
 			buf.indent();
 			emit_component_props(comp, buf);
-			emit_children_prop(comp, buf, target, scoped_hash);
+			emit_children_prop(comp, buf, target, scoped_hash, resumable);
 			buf.dedent();
 			buf.line("}),");
 			buf.dedent();
@@ -71,7 +77,7 @@ pub fn emit_component(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildT
 		buf.line(format!("{}({{", comp.name));
 		buf.indent();
 		emit_component_props(comp, buf);
-		emit_children_prop(comp, buf, target, scoped_hash);
+		emit_children_prop(comp, buf, target, scoped_hash, resumable);
 		buf.dedent();
 		buf.line("}),");
 	} else {
@@ -95,10 +101,16 @@ fn emit_component_props(comp: &ComponentNode, buf: &mut CodeBuffer) {
 	}
 }
 
-fn emit_children_prop(comp: &ComponentNode, buf: &mut CodeBuffer, target: BuildTarget, scoped_hash: Option<&str>) {
+fn emit_children_prop(
+	comp: &ComponentNode,
+	buf: &mut CodeBuffer,
+	target: BuildTarget,
+	scoped_hash: Option<&str>,
+	resumable: bool,
+) {
 	buf.line("children: [");
 	buf.indent();
-	emit_nodes(&comp.children, buf, target, scoped_hash, None);
+	emit_nodes(&comp.children, buf, target, scoped_hash, None, resumable);
 	buf.dedent();
 	buf.line("],");
 }

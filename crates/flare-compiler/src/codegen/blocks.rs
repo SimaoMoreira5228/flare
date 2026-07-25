@@ -9,6 +9,7 @@ pub fn emit_block_if(
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
 	parent_var: Option<&str>,
+	resumable: bool,
 ) {
 	if let Some(p) = parent_var
 		&& target != BuildTarget::Server
@@ -18,22 +19,22 @@ pub fn emit_block_if(
 		buf.line(format!("{}.appendChild({});", p, anchor));
 		buf.line_with_span(format!("$if({}, () => ({}), () => [", p, b.condition), Some(b.span));
 		buf.indent();
-		emit_nodes(&b.consequent, buf, target, scoped_hash, None);
+		emit_nodes(&b.consequent, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line("], () => [");
 		buf.indent();
-		emit_nodes(&b.alternate, buf, target, scoped_hash, None);
+		emit_nodes(&b.alternate, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line(format!("], {});", anchor));
 	} else if target == BuildTarget::Server {
 		buf.line_with_span(format!("$if(() => ({}), () => [", b.condition), Some(b.span));
 		buf.indent();
-		emit_nodes(&b.consequent, buf, target, scoped_hash, None);
+		emit_nodes(&b.consequent, buf, target, scoped_hash, None, resumable);
 		if !b.alternate.is_empty() {
 			buf.dedent();
 			buf.line("], () => [");
 			buf.indent();
-			emit_nodes(&b.alternate, buf, target, scoped_hash, None);
+			emit_nodes(&b.alternate, buf, target, scoped_hash, None, resumable);
 		}
 		buf.dedent();
 		buf.line("]),");
@@ -45,11 +46,11 @@ pub fn emit_block_if(
 		buf.line("_fragment.appendChild(_anchor);");
 		buf.line(format!("$if(_fragment, () => ({}), () => [", b.condition));
 		buf.indent();
-		emit_nodes(&b.consequent, buf, target, scoped_hash, None);
+		emit_nodes(&b.consequent, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line("], () => [");
 		buf.indent();
-		emit_nodes(&b.alternate, buf, target, scoped_hash, None);
+		emit_nodes(&b.alternate, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line("], _anchor);");
 		buf.line("return _fragment;");
@@ -64,6 +65,7 @@ pub fn emit_block_each(
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
 	parent_var: Option<&str>,
+	resumable: bool,
 ) {
 	let params = match &e.index_name {
 		Some(idx) => format!("{}, {}", e.item_name, idx),
@@ -90,7 +92,7 @@ pub fn emit_block_each(
 			);
 		}
 		buf.indent();
-		emit_nodes(&e.body, buf, target, scoped_hash, None);
+		emit_nodes(&e.body, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line(format!("], {});", anchor));
 	} else if target == BuildTarget::Server {
@@ -103,7 +105,7 @@ pub fn emit_block_each(
 			buf.line_with_span(format!("$each(() => ({}), null, ({}) => [", e.iterable, params), Some(e.span));
 		}
 		buf.indent();
-		emit_nodes(&e.body, buf, target, scoped_hash, None);
+		emit_nodes(&e.body, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line("]),");
 	} else {
@@ -121,7 +123,7 @@ pub fn emit_block_each(
 			buf.line(format!("$each(_fragment, () => ({}), null, ({}) => [", e.iterable, params));
 		}
 		buf.indent();
-		emit_nodes(&e.body, buf, target, scoped_hash, None);
+		emit_nodes(&e.body, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line("], _anchor);");
 		buf.line("return _fragment;");
@@ -136,6 +138,7 @@ pub fn emit_block_await(
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
 	parent_var: Option<&str>,
+	resumable: bool,
 ) {
 	let then_name = a.then_name.as_deref().unwrap_or("value").to_string();
 	let catch_name = a.catch_name.as_deref().unwrap_or("error").to_string();
@@ -147,36 +150,36 @@ pub fn emit_block_await(
 		buf.line(format!("{}.appendChild({});", p, anchor));
 		buf.line_with_span(format!("$await({}, () => ({}), () => [", p, a.expression), Some(a.span));
 		buf.indent();
-		emit_nodes(&a.pending, buf, target, scoped_hash, None);
+		emit_nodes(&a.pending, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		if !a.then_body.is_empty() {
 			buf.line(format!("], ({}) => [", then_name));
 			buf.indent();
-			emit_nodes(&a.then_body, buf, target, scoped_hash, None);
+			emit_nodes(&a.then_body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		if !a.catch_body.is_empty() {
 			buf.line(format!("], ({}) => [", catch_name));
 			buf.indent();
-			emit_nodes(&a.catch_body, buf, target, scoped_hash, None);
+			emit_nodes(&a.catch_body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		buf.line(format!("], {});", anchor));
 	} else if target == BuildTarget::Server {
 		buf.line_with_span(format!("$await(() => ({}), () => [", a.expression), Some(a.span));
 		buf.indent();
-		emit_nodes(&a.pending, buf, target, scoped_hash, None);
+		emit_nodes(&a.pending, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		if !a.then_body.is_empty() {
 			buf.line(format!("], ({}) => [", then_name));
 			buf.indent();
-			emit_nodes(&a.then_body, buf, target, scoped_hash, None);
+			emit_nodes(&a.then_body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		if !a.catch_body.is_empty() {
 			buf.line(format!("], ({}) => [", catch_name));
 			buf.indent();
-			emit_nodes(&a.catch_body, buf, target, scoped_hash, None);
+			emit_nodes(&a.catch_body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		buf.line("]),");
@@ -188,18 +191,18 @@ pub fn emit_block_await(
 		buf.line("_fragment.appendChild(_anchor);");
 		buf.line(format!("$await(_fragment, () => ({}), () => [", a.expression));
 		buf.indent();
-		emit_nodes(&a.pending, buf, target, scoped_hash, None);
+		emit_nodes(&a.pending, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		if !a.then_body.is_empty() {
 			buf.line(format!("], ({}) => [", then_name));
 			buf.indent();
-			emit_nodes(&a.then_body, buf, target, scoped_hash, None);
+			emit_nodes(&a.then_body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		if !a.catch_body.is_empty() {
 			buf.line(format!("], ({}) => [", catch_name));
 			buf.indent();
-			emit_nodes(&a.catch_body, buf, target, scoped_hash, None);
+			emit_nodes(&a.catch_body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		buf.line("], _anchor);");
@@ -215,6 +218,7 @@ pub fn emit_block_while(
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
 	parent_var: Option<&str>,
+	resumable: bool,
 ) {
 	if let Some(p) = parent_var
 		&& target != BuildTarget::Server
@@ -224,13 +228,13 @@ pub fn emit_block_while(
 		buf.line(format!("{}.appendChild({});", p, anchor));
 		buf.line_with_span(format!("$if({}, () => ({}), () => [", p, w.condition), Some(w.span));
 		buf.indent();
-		emit_nodes(&w.body, buf, target, scoped_hash, None);
+		emit_nodes(&w.body, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line(format!("], () => [], {});", anchor));
 	} else if target == BuildTarget::Server {
 		buf.line_with_span(format!("$if(() => ({}), () => [", w.condition), Some(w.span));
 		buf.indent();
-		emit_nodes(&w.body, buf, target, scoped_hash, None);
+		emit_nodes(&w.body, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line("], () => []),");
 	} else {
@@ -241,7 +245,7 @@ pub fn emit_block_while(
 		buf.line("_fragment.appendChild(_anchor);");
 		buf.line(format!("$if(_fragment, () => ({}), () => [", w.condition));
 		buf.indent();
-		emit_nodes(&w.body, buf, target, scoped_hash, None);
+		emit_nodes(&w.body, buf, target, scoped_hash, None, resumable);
 		buf.dedent();
 		buf.line("], () => [], _anchor);");
 		buf.line("return _fragment;");
@@ -256,6 +260,7 @@ pub fn emit_block_switch(
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
 	parent_var: Option<&str>,
+	resumable: bool,
 ) {
 	let expr_var = format!("__switch_{}", s.id);
 	if let Some(p) = parent_var
@@ -282,7 +287,7 @@ pub fn emit_block_switch(
 				buf.line(format!("], () => ({}), () => [", condition));
 			}
 			buf.indent();
-			emit_nodes(&case.body, buf, target, scoped_hash, None);
+			emit_nodes(&case.body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		buf.line(format!("], () => [], {});", anchor));
@@ -299,7 +304,7 @@ pub fn emit_block_switch(
 				buf.line(format!("], () => ({}), () => [", condition));
 			}
 			buf.indent();
-			emit_nodes(&case.body, buf, target, scoped_hash, None);
+			emit_nodes(&case.body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		buf.line("], () => []),");
@@ -322,7 +327,7 @@ pub fn emit_block_switch(
 				buf.line(format!("], () => ({}), () => [", condition));
 			}
 			buf.indent();
-			emit_nodes(&case.body, buf, target, scoped_hash, None);
+			emit_nodes(&case.body, buf, target, scoped_hash, None, resumable);
 			buf.dedent();
 		}
 		buf.line("], () => [], _anchor);");

@@ -15,7 +15,12 @@ rayon = "1"
 sourcemap = "9.3.2"
 wasm-bindgen = "0.2.121"
 pulldown-cmark = "0.13.3"
-lightningcss = { version = "1.0.0-alpha.72", features = ["visitor"] }
+lightningcss = { version = "1.0.0-alpha.72", features = [
+  "visitor",
+  "sourcemap",
+] }
+parcel_sourcemap = "2.1"
+base64-simd = "0.8"
 smallvec = "1"
 
 [dev-dependencies]

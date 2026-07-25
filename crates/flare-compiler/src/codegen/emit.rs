@@ -39,10 +39,11 @@ pub fn emit_hoisted_nodes(
 	buf: &mut CodeBuffer,
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
+	resumable: bool,
 ) {
 	for hn in scanned {
 		if target == BuildTarget::Server {
-			let attrs_json = format_attrs_json(&hn.attrs, scoped_hash);
+			let attrs_json = format_attrs_json(&hn.attrs, scoped_hash, resumable);
 			if hn.children.is_empty() {
 				buf.line(format!("const __tmpl_{} = h('{}', {});", hn.id, hn.tag, attrs_json));
 			} else {
@@ -75,6 +76,7 @@ pub fn emit_nodes(
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
 	parent_var: Option<&str>,
+	resumable: bool,
 ) {
 	for node in nodes {
 		match node {
@@ -98,16 +100,16 @@ pub fn emit_nodes(
 						buf.line_with_span(format!("__tmpl_{},", el.id), Some(el.span));
 					} else if el.children.is_empty() {
 						buf.line_with_span(
-							format!("h('{}', {}),", el.tag, format_attrs_json(&el.attrs, scoped_hash)),
+							format!("h('{}', {}),", el.tag, format_attrs_json(&el.attrs, scoped_hash, resumable)),
 							Some(el.span),
 						);
 					} else {
 						buf.line_with_span(
-							format!("h('{}', {}, [", el.tag, format_attrs_json(&el.attrs, scoped_hash)),
+							format!("h('{}', {}, [", el.tag, format_attrs_json(&el.attrs, scoped_hash, resumable)),
 							Some(el.span),
 						);
 						buf.indent();
-						emit_nodes(&el.children, buf, target, scoped_hash, None);
+						emit_nodes(&el.children, buf, target, scoped_hash, None, resumable);
 						buf.dedent();
 						buf.line("]),");
 					}
@@ -121,6 +123,20 @@ pub fn emit_nodes(
 					}
 					buf.indent();
 					buf.line(format!("const _el = document.createElement('{}');", el.tag));
+
+					let dynamic_classes: Vec<(&str, &str)> = el
+						.attrs
+						.iter()
+						.filter_map(|a| {
+							let name = a.name.as_str();
+							if let Some(class_name) = name.strip_prefix("class:")
+								&& let AttrValue::Dynamic { expression, .. } = &a.value
+							{
+								return Some((class_name, expression.as_str()));
+							}
+							None
+						})
+						.collect();
 
 					for a in &el.attrs {
 						let name = a.name.as_str();
@@ -136,7 +152,7 @@ pub fn emit_nodes(
 								AttrValue::Static(val) if val == "true" => {
 									buf.line(format!("_el.classList.add({:?});", class_name));
 								}
-								AttrValue::Dynamic { expression, .. } => {
+								AttrValue::Dynamic { expression, .. } if dynamic_classes.len() <= 1 => {
 									buf.line(format!(
 										"$effect(() => _el.classList.toggle({:?}, !!({})));",
 										class_name, expression
@@ -165,11 +181,26 @@ pub fn emit_nodes(
 									}
 								}
 								AttrValue::Event { event, handler, .. } => {
-									buf.line(format!("_el.addEventListener({:?}, {});", event, handler));
+									if resumable {
+										let hid = format!("h_{}_{}", event, el.id);
+										buf.line(format!("registerHandler({:?}, {});", hid, handler));
+									} else {
+										buf.line(format!("_el.addEventListener({:?}, {});", event, handler));
+									}
 								}
 								_ => {}
 							}
 						}
+					}
+
+					if dynamic_classes.len() > 1 {
+						buf.line("$effect(() => {");
+						buf.indent();
+						for (class_name, expr) in &dynamic_classes {
+							buf.line(format!("_el.classList.toggle({:?}, !!({}));", class_name, expr));
+						}
+						buf.dedent();
+						buf.line("});");
 					}
 
 					if let Some(hash) = scoped_hash {
@@ -185,7 +216,7 @@ pub fn emit_nodes(
 								buf.line(format!("insert(_el, () => ({}));", rt.expression));
 							}
 							_ => {
-								emit_nodes(std::slice::from_ref(child), buf, target, scoped_hash, Some("_el"));
+								emit_nodes(std::slice::from_ref(child), buf, target, scoped_hash, Some("_el"), resumable);
 							}
 						}
 					}
@@ -199,13 +230,13 @@ pub fn emit_nodes(
 					}
 				}
 			}
-			IRNode::Component(comp) => emit_component(comp, buf, target, scoped_hash),
-			IRNode::Fragment(frag) => emit_nodes(&frag.children, buf, target, scoped_hash, parent_var),
-			IRNode::BlockIf(b) => blocks::emit_block_if(b, buf, target, scoped_hash, parent_var),
-			IRNode::BlockEach(e) => blocks::emit_block_each(e, buf, target, scoped_hash, parent_var),
-			IRNode::BlockAwait(a) => blocks::emit_block_await(a, buf, target, scoped_hash, parent_var),
-			IRNode::BlockWhile(w) => blocks::emit_block_while(w, buf, target, scoped_hash, parent_var),
-			IRNode::BlockSwitch(s) => blocks::emit_block_switch(s, buf, target, scoped_hash, parent_var),
+			IRNode::Component(comp) => emit_component(comp, buf, target, scoped_hash, resumable),
+			IRNode::Fragment(frag) => emit_nodes(&frag.children, buf, target, scoped_hash, parent_var, resumable),
+			IRNode::BlockIf(b) => blocks::emit_block_if(b, buf, target, scoped_hash, parent_var, resumable),
+			IRNode::BlockEach(e) => blocks::emit_block_each(e, buf, target, scoped_hash, parent_var, resumable),
+			IRNode::BlockAwait(a) => blocks::emit_block_await(a, buf, target, scoped_hash, parent_var, resumable),
+			IRNode::BlockWhile(w) => blocks::emit_block_while(w, buf, target, scoped_hash, parent_var, resumable),
+			IRNode::BlockSwitch(s) => blocks::emit_block_switch(s, buf, target, scoped_hash, parent_var, resumable),
 			IRNode::Slot(slot) => {
 				if let Some(name) = &slot.name {
 					if !slot.fallback.is_empty() {
@@ -214,7 +245,7 @@ pub fn emit_nodes(
 							name, name, name
 						));
 						buf.indent();
-						emit_nodes(&slot.fallback, buf, target, scoped_hash, None);
+						emit_nodes(&slot.fallback, buf, target, scoped_hash, None, resumable);
 						buf.dedent();
 						buf.line("]),");
 					} else {
@@ -226,7 +257,7 @@ pub fn emit_nodes(
 				} else if !slot.fallback.is_empty() {
 					buf.line("(props.children && props.children.length ? props.children : [");
 					buf.indent();
-					emit_nodes(&slot.fallback, buf, target, scoped_hash, None);
+					emit_nodes(&slot.fallback, buf, target, scoped_hash, None, resumable);
 					buf.dedent();
 					buf.line("]),");
 				} else {
@@ -237,10 +268,11 @@ pub fn emit_nodes(
 	}
 }
 
-pub fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> String {
+pub fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>, resumable: bool) -> String {
 	let mut class_parts: Vec<String> = Vec::new();
 	let mut parts: Vec<String> = Vec::new();
 	let mut spreads: Vec<String> = Vec::new();
+	let mut listener_counter: u32 = 0;
 
 	for a in attrs {
 		let name = a.name.as_str();
@@ -259,6 +291,13 @@ pub fn format_attrs_json(attrs: &[Attribute], scoped_hash: Option<&str>) -> Stri
 				_ => format!("{:?}", class_name),
 			};
 			class_parts.push(part);
+		} else if resumable && matches!(&a.value, AttrValue::Event { .. }) {
+			if let AttrValue::Event { event, .. } = &a.value {
+				let hid = format!("h_{}", listener_counter);
+				listener_counter += 1;
+				parts.push(format!("'data-flare-handler-id': {:?}", hid));
+				parts.push(format!("'data-flare-event': {:?}", event));
+			}
 		} else {
 			let entry = match &a.value {
 				AttrValue::Static(val) => format!("{}: {:?}", name, val),
@@ -339,7 +378,7 @@ mod tests {
 
 	#[test]
 	fn scope_attr_in_js_object() {
-		let r = format_attrs_json(&[], Some("abc"));
+		let r = format_attrs_json(&[], Some("abc"), false);
 		assert!(r.contains("'data-flare-scope'"));
 		assert!(r.contains("abc"));
 	}
@@ -350,7 +389,7 @@ mod tests {
 			name: "class".into(),
 			value: AttrValue::Static("foo".into()),
 		}];
-		let r = format_attrs_json(&attrs, Some("abc"));
+		let r = format_attrs_json(&attrs, Some("abc"), false);
 		assert!(r.contains("class: \"foo\""));
 		assert!(r.contains("'data-flare-scope'"));
 	}
@@ -369,7 +408,7 @@ mod tests {
 				value: AttrValue::Static("true".into()),
 			},
 		];
-		let r = format_attrs_json(&attrs, None);
+		let r = format_attrs_json(&attrs, None, false);
 		assert!(r.contains("class: () => ([(isActive) ? \"active\" : \"\", \"bold\"].filter(Boolean).join(\" \"))"));
 	}
 }
