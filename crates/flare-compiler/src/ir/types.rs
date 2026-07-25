@@ -28,6 +28,7 @@ pub struct ComponentIR {
 	pub imports: Vec<String>,
 	pub raw_js: Vec<String>,
 	pub styles: Vec<ScopedStyle>,
+	pub resumable: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

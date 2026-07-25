@@ -1,6 +1,5 @@
 import { Window } from "happy-dom";
 import {
-	h,
 	$signal,
 	$derived,
 	$effect,
@@ -8,8 +7,8 @@ import {
 	$each,
 	$await,
 	$head,
-	renderComponent,
 } from "@flare/runtime";
+import { h, renderComponent } from "@flare/runtime/server";
 
 export { $signal, $derived, $effect, h, $if, $each, $await, $head };
 

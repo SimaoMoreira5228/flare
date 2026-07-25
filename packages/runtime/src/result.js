@@ -29,6 +29,19 @@ export class Result {
 		return this.ok ? handlers.ok(this.value) : handlers.error(this.error);
 	}
 
+	unwrap() {
+		if (!this.ok) throw this.error;
+		return this.value;
+	}
+
+	unwrapOr(defaultValue) {
+		return this.ok ? this.value : defaultValue;
+	}
+
+	mapError(fn) {
+		return this.ok ? this : new Result(false, fn(this.error));
+	}
+
 	static ok(value) {
 		return new Result(true, value);
 	}

@@ -1,4 +1,4 @@
-import { renderComponent } from "@flare/runtime";
+import { renderComponent } from "@flare/runtime/server";
 import { setHeadContext, getHeadContext } from "@flare/runtime/head";
 import { remapStack } from "./sourcemap.js";
 export { setHeadContext, getHeadContext } from "@flare/runtime/head";
@@ -40,6 +40,13 @@ document.addEventListener("DOMContentLoaded", function() {
 </script>`;
 }
 
+function getResumableInline(state, nonce) {
+	if (!state || Object.keys(state.signals || {}).length === 0) return "";
+	const n = nonce ? ` nonce="${nonce}"` : "";
+	const json = escapeHtml(JSON.stringify(state));
+	return `<script id="__FLARE_RESUMABLE__" type="application/json"${n}>${json}</script>`;
+}
+
 export function renderPage(Component, props = {}, opts = {}) {
 	const nonce = opts.nonce ?? autoNonce();
 	const nonceAttr = ` nonce="${nonce}"`;
@@ -55,6 +62,8 @@ export function renderPage(Component, props = {}, opts = {}) {
 		headCtx = getHeadContext();
 		opts = { ...opts, head: headCtx };
 	}
+
+	const resumableState = opts.resumableState || null;
 
 	return new ReadableStream({
 		async start(controller) {
@@ -143,6 +152,9 @@ export function htmlDocument(bodyStream, opts = {}) {
 	const encoder = new TextEncoder();
 	const n = nonce ? ` nonce="${nonce}"` : "";
 	const csrf = opts.csrf || randomId();
+	const resumableInline = opts.resumableState
+		? getResumableInline(opts.resumableState, nonce)
+		: "";
 
 	const transitionInline = viewTransition
 		? `<script${n}>
@@ -200,6 +212,7 @@ ${linksHtml}
 ${csp ? `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">` : ""}
 ${transitionInline}
 ${getDeferredInline(nonce)}
+${resumableInline}
 <script${n}>window.__flare_csrf = "${csrf}";</script>
 </head>
 <body>

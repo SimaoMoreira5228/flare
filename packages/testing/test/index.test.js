@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent } from "../src/index.js";
-import { h } from "@flare/runtime";
+import { h } from "@flare/runtime/server";
 
 describe("@flare/testing", () => {
 	it("renders a component and queries by text", async () => {

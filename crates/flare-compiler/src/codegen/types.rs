@@ -56,7 +56,7 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String], route_
 		dts.push_str("export interface ComputedProps {\n");
 		for d in &component.derived {
 			let t = infer_type_from_expr(&d.body, &sig_types);
-			dts.push_str(&format!("\treadonly {}: () => {};\n", d.name, t));
+			dts.push_str(&format!("\treadonly {}: {};\n", d.name, t));
 		}
 		dts.push_str("}\n\n");
 	}
@@ -69,7 +69,12 @@ pub fn generate_types(component: &ComponentIR, template_props: &[String], route_
 	if !route_params.is_empty() {
 		final_type = format!("{} & RouteParams", final_type);
 	}
-	dts.push_str(&format!("export default function(props: {}): any;\n", final_type));
+	dts.push_str(&format!(
+		"export default function(props: {}): import(\"@flare/runtime\").JSX.Element[];\n",
+		final_type
+	));
+
+	dts.push_str("\nexport {};\n");
 
 	Some(dts)
 }
@@ -100,6 +105,21 @@ fn infer_literal_type(expr: &str) -> &'static str {
 		return "string";
 	}
 	if e.starts_with('[') {
+		if e.len() > 2 && e.ends_with(']') {
+			let inner = e[1..e.len() - 1].trim();
+			if inner.starts_with('\'') || inner.starts_with('"') {
+				return "string[]";
+			}
+			if !inner.is_empty() {
+				let first = inner.split(',').next().unwrap_or("").trim();
+				if first.parse::<i64>().is_ok() || first.parse::<f64>().is_ok() {
+					return "number[]";
+				}
+				if first == "true" || first == "false" {
+					return "boolean[]";
+				}
+			}
+		}
 		return "any[]";
 	}
 	if e.starts_with('{') && !e.starts_with("{}") {
@@ -134,9 +154,42 @@ fn infer_type_from_expr(expr: &str, known_types: &HashMap<String, String>) -> St
 		return "string".to_string();
 	}
 	if e.starts_with('[') {
+		if e.len() > 2 && e.ends_with(']') {
+			let inner = e[1..e.len() - 1].trim();
+			if !inner.is_empty() {
+				let parts = split_comma(inner);
+				let types: Vec<String> = parts.iter().map(|p| infer_type_from_expr(p.trim(), known_types)).collect();
+				let first = &types[0];
+				if types.iter().all(|t| t == first) && *first != "any" {
+					return format!("{}[]", first);
+				}
+			}
+		}
 		return "any[]".to_string();
 	}
-	if e.starts_with('{') && !e.starts_with("{}") {
+	if e.starts_with('{') && e.ends_with('}') && !e.starts_with("{}") {
+		let inner = e[1..e.len() - 1].trim();
+		let parts = split_comma(inner);
+		let mut fields = Vec::new();
+		for part in parts {
+			let colon = part.find(':');
+			if let Some(idx) = colon {
+				let k = part[..idx].trim();
+				let v = part[idx + 1..].trim();
+				if !k.is_empty()
+					&& !v.is_empty()
+					&& k.chars()
+						.all(|c| c.is_alphanumeric() || c == '_' || c == '$' || c == '"' || c == '\'')
+				{
+					let key = k.trim_matches('"').trim_matches('\'');
+					let vt = infer_type_from_expr(v, known_types);
+					fields.push(format!("\t{}: {};", key, vt));
+				}
+			}
+		}
+		if !fields.is_empty() {
+			return format!("{{\n{}\n}}", fields.join("\n"));
+		}
 		return "Record<string, any>".to_string();
 	}
 
@@ -252,11 +305,36 @@ fn infer_type_from_expr(expr: &str, known_types: &HashMap<String, String>) -> St
 		}
 	}
 
-	if e.starts_with("typeof ") || e.starts_with("instanceof ") {
+	if e.starts_with("typeof ") {
+		return "string".to_string();
+	}
+	if e.starts_with("instanceof ") {
 		return "boolean".to_string();
 	}
 
 	"any".to_string()
+}
+
+fn split_comma(s: &str) -> Vec<&str> {
+	let mut parts = Vec::new();
+	let mut start = 0usize;
+	let mut depth = 0i32;
+	let chars: Vec<char> = s.chars().collect();
+	for i in 0..chars.len() {
+		match chars[i] {
+			'{' | '(' | '[' => depth += 1,
+			'}' | ')' | ']' => depth -= 1,
+			',' if depth == 0 => {
+				parts.push(&s[start..i]);
+				start = i + 1;
+			}
+			_ => {}
+		}
+	}
+	if start < s.len() {
+		parts.push(&s[start..]);
+	}
+	parts
 }
 
 #[cfg(test)]

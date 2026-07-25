@@ -91,6 +91,8 @@ export function $signal(initial) {
 	return read;
 }
 
+let _derivedStack = 0;
+
 export function $derived(fn) {
 	let value;
 	const subs = new Set();
@@ -100,6 +102,12 @@ export function $derived(fn) {
 		_cleanups: [],
 		_dirty: true,
 		_run: () => {
+			if (_derivedStack > 32) {
+				console.error("[flare] Circular dependency detected in $derived");
+				memo._dirty = false;
+				return;
+			}
+			_derivedStack++;
 			for (const s of memo._subs) s._subs.delete(memo);
 			memo._subs.clear();
 			for (const c of memo._cleanups) c();
@@ -111,6 +119,7 @@ export function $derived(fn) {
 			try {
 				value = fn();
 			} finally {
+				_derivedStack--;
 				currentEffect = prevEffect;
 				currentOwner = prevOwner;
 			}
@@ -235,7 +244,7 @@ $effect.onError = (handler) => {
 export function batch(fn) {
 	batchDepth++;
 	try {
-		fn();
+		return fn();
 	} finally {
 		batchDepth--;
 		if (batchDepth === 0 && pendingEffects.size > 0) scheduleBatch();

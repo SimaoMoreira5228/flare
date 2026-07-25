@@ -108,7 +108,11 @@ pub fn codegen(
 	let scoped_hash = component.styles.iter().find(|s| !s.global).map(|s| s.hash.as_str());
 	emit::emit_hoisted_nodes(&scan_result.hoisted_nodes, &mut buf, target, scoped_hash);
 
-	buf.line_raw("export default function (props = {}) {");
+	if component.resumable {
+		buf.line_raw("function __flare_comp(props = {}) {");
+	} else {
+		buf.line_raw("export default function (props = {}) {");
+	}
 	buf.indent();
 
 	for sig in &component.signals {
@@ -142,6 +146,24 @@ pub fn codegen(
 
 	buf.dedent();
 	buf.line_raw("}");
+
+	if component.resumable {
+		let mut signal_map = Vec::new();
+		for sig in &component.signals {
+			let init = sig.initial_value.as_deref().unwrap_or("undefined");
+			signal_map.push(format!("\"{}\": {}", sig.name, init));
+		}
+		let mut derived_map = Vec::new();
+		for d in &component.derived {
+			derived_map.push(format!("\"{}\": \"{}\"", d.name, d.body.replace('"', "\\\"")));
+		}
+		buf.line_raw(format!(
+			"__flare_comp.__flare_state = {{ signals: {{ {} }}, derived: {{ {} }} }};",
+			signal_map.join(", "),
+			derived_map.join(", "),
+		));
+		buf.line_raw("export default __flare_comp;");
+	}
 
 	let dts = types::generate_types(component, &props, route_params);
 	let css = css::emit_scoped_css(component);

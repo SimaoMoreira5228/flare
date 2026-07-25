@@ -130,7 +130,12 @@ impl FlParser {
 				let stmt: String = self.chars[start..self.pos].iter().collect();
 				let trimmed = stmt.trim().trim_end_matches(';').to_string();
 				if !trimmed.is_empty() {
-					self.lowerer.raw_js.push(trimmed);
+					if trimmed == "export const hydration = 'resumable'"
+						|| trimmed == r#"export const hydration = "resumable""# {
+						self.lowerer.set_resumable(true);
+					} else {
+						self.lowerer.raw_js.push(trimmed);
+					}
 				}
 				Ok(())
 			}

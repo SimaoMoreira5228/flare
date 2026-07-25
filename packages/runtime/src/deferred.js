@@ -16,7 +16,9 @@ export function initDeferredResolver() {
 					const { key, data } = JSON.parse(line);
 					window.__flare_deferred[key] = data;
 				}
-			} catch {}
+			} catch (e) {
+				console.warn("[flare] Failed to parse deferred data:", e);
+			}
 			s.remove();
 		}
 	}

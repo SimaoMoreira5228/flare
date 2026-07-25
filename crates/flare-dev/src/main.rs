@@ -28,7 +28,8 @@ async fn main() -> miette::Result<()> {
 		Some(path) if !path.starts_with('-') => {
 			let source = std::fs::read_to_string(path).map_err(|e| miette::miette!("Failed to read {path}: {e}"))?;
 			let output = compile_source(path, &source, BuildTarget::Client, &[])?;
-			println!("{}", serde_json::to_string(&output).unwrap());
+			let json = serde_json::to_string(&output).map_err(|e| miette::miette!("Serialization failed: {e}"))?;
+			println!("{}", json);
 			Ok(())
 		}
 		_ => {
@@ -71,57 +72,43 @@ async fn run_create(name: &str, template: &str) -> miette::Result<()> {
 			std::fs::create_dir_all(root.join("src/routes")).map_err(|e| miette::miette!("{e}"))?;
 			std::fs::create_dir_all(root.join("public")).map_err(|e| miette::miette!("{e}"))?;
 
-			std::fs::write(
+			write_file(
 				root.join("package.json"),
 				include_str!("../templates/skeleton/package.json").replace("{{name}}", name),
-			)
-			.unwrap();
-
-			std::fs::write(
+			)?;
+			write_file(
 				root.join("vite.config.js"),
 				include_str!("../templates/skeleton/vite.config.js"),
-			)
-			.unwrap();
-
-			std::fs::write(
+			)?;
+			write_file(
 				root.join("src/routes/page.flare"),
 				include_str!("../templates/skeleton/src/routes/page.flare"),
-			)
-			.unwrap();
+			)?;
 		}
 		"blog" => {
 			std::fs::create_dir_all(root.join("src/routes/blog/hello-world")).map_err(|e| miette::miette!("{e}"))?;
 			std::fs::create_dir_all(root.join("public")).map_err(|e| miette::miette!("{e}"))?;
 
-			std::fs::write(
+			write_file(
 				root.join("package.json"),
 				include_str!("../templates/skeleton/package.json").replace("{{name}}", name),
-			)
-			.unwrap();
-
-			std::fs::write(
+			)?;
+			write_file(
 				root.join("vite.config.js"),
 				include_str!("../templates/skeleton/vite.config.js"),
-			)
-			.unwrap();
-
-			std::fs::write(
+			)?;
+			write_file(
 				root.join("src/routes/layout.flare"),
 				include_str!("../templates/blog/src/routes/layout.flare"),
-			)
-			.unwrap();
-
-			std::fs::write(
+			)?;
+			write_file(
 				root.join("src/routes/blog/page.md"),
 				include_str!("../templates/blog/src/routes/blog/page.md"),
-			)
-			.unwrap();
-
-			std::fs::write(
+			)?;
+			write_file(
 				root.join("src/routes/blog/hello-world/page.md"),
 				include_str!("../templates/blog/src/routes/blog/hello-world/page.md"),
-			)
-			.unwrap();
+			)?;
 		}
 		_ => return Err(miette::miette!("Unknown template: {template}")),
 	}
@@ -218,12 +205,27 @@ async fn run_watch_json() -> miette::Result<()> {
 }
 
 fn send_response(resp: serde_json::Value) {
-	let s = serde_json::to_string(&resp).unwrap();
+	let s = match serde_json::to_string(&resp) {
+		Ok(s) => s,
+		Err(e) => {
+			eprintln!("flare-dev: response serialization failed: {e}");
+			return;
+		}
+	};
 	let len = s.len() as u32;
 	let mut stdout = std::io::stdout();
 	let _ = stdout.write_all(&len.to_be_bytes());
 	let _ = stdout.write_all(s.as_bytes());
 	let _ = stdout.flush();
+}
+
+fn write_file(path: impl AsRef<std::path::Path>, content: impl AsRef<[u8]>) -> miette::Result<()> {
+	let path = path.as_ref();
+	if let Some(parent) = path.parent() {
+		std::fs::create_dir_all(parent).map_err(|e| miette::miette!("Failed to create directory {parent:?}: {e}"))?;
+	}
+	std::fs::write(path, content).map_err(|e| miette::miette!("Failed to write {path:?}: {e}"))?;
+	Ok(())
 }
 
 fn compile_source(

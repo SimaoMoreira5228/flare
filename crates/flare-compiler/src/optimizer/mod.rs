@@ -195,6 +195,7 @@ mod tests {
 			imports: vec![],
 			raw_js: vec![],
 			styles: vec![],
+			resumable: false,
 		};
 		let mut readers = HashMap::new();
 		readers.insert(1, vec![10]);
@@ -228,6 +229,7 @@ mod tests {
 			imports: vec![],
 			raw_js: vec![],
 			styles: vec![],
+			resumable: false,
 		};
 		let readers = HashMap::new();
 		optimize_impl(&mut component, &readers);
@@ -258,6 +260,7 @@ mod tests {
 			imports: vec![],
 			raw_js: vec![],
 			styles: vec![],
+			resumable: false,
 		};
 		let readers = HashMap::new();
 		optimize_impl(&mut component, &readers);
@@ -346,6 +349,7 @@ mod tests {
 			imports: vec![],
 			raw_js: vec![],
 			styles: vec![],
+			resumable: false,
 		};
 		let mut readers = HashMap::new();
 		readers.insert(1, vec![10]);
@@ -382,6 +386,7 @@ mod tests {
 			imports: vec![],
 			raw_js: vec![],
 			styles: vec![],
+			resumable: false,
 		};
 		let readers = HashMap::new();
 		optimize_impl(&mut component, &readers);

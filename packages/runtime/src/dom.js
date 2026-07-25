@@ -146,7 +146,7 @@ export function $if(parent, condition, consequent, alternate, anchor) {
 	});
 }
 
-export function $await(parent, promiseFn, pendingFn, thenFn, catchFn, anchor) {
+export function $await(parent, promiseFn, pendingFn, thenFn, onError, anchor) {
 	let currentDispose = null;
 	let currentNodes = [];
 	let currentVersion = 0;
@@ -172,30 +172,39 @@ export function $await(parent, promiseFn, pendingFn, thenFn, catchFn, anchor) {
 
 		swapTo(pendingFn ? pendingFn() : []);
 
-		Promise.resolve(promise).then(
-			(val) => {
-				if (version !== currentVersion) return;
+		Promise.resolve(promise).then((result) => {
+			if (version !== currentVersion) return;
+			if (result && typeof result === "object" && "ok" in result) {
+				if (result.ok) {
+					if (!thenFn) {
+						swapTo([]);
+						return;
+					}
+					root((cleanup) => {
+						const nodes = thenFn(result.value);
+						swapTo(Array.isArray(nodes) ? nodes : [nodes].flat(), cleanup);
+					});
+				} else {
+					if (!onError) {
+						swapTo([]);
+						return;
+					}
+					root((cleanup) => {
+						const nodes = onError(result.error);
+						swapTo(Array.isArray(nodes) ? nodes : [nodes].flat(), cleanup);
+					});
+				}
+			} else {
 				if (!thenFn) {
 					swapTo([]);
 					return;
 				}
 				root((cleanup) => {
-					const nodes = thenFn(val);
+					const nodes = thenFn(result);
 					swapTo(Array.isArray(nodes) ? nodes : [nodes].flat(), cleanup);
 				});
-			},
-			(err) => {
-				if (version !== currentVersion) return;
-				if (!catchFn) {
-					swapTo([]);
-					return;
-				}
-				root((cleanup) => {
-					const nodes = catchFn(err);
-					swapTo(Array.isArray(nodes) ? nodes : [nodes].flat(), cleanup);
-				});
-			},
-		);
+			}
+		});
 	});
 }
 

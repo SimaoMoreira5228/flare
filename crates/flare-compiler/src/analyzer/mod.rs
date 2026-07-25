@@ -313,6 +313,7 @@ mod tests {
 			imports: vec![],
 			raw_js: vec![],
 			styles: vec![],
+			resumable: false,
 		};
 		let result = analyze(component).unwrap();
 		let readers = result.signal_readers.get(&1);
@@ -336,6 +337,7 @@ mod tests {
 			imports: vec![],
 			raw_js: vec![],
 			styles: vec![],
+			resumable: false,
 		};
 		let result = analyze(component).unwrap();
 		assert!(result.props.contains("name"));

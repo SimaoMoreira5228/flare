@@ -3,3 +3,5 @@ packages:
   - 'cli'
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - svelte@5.56.7

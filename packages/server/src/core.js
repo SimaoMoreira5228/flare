@@ -1,6 +1,6 @@
 import { Router } from "@flare/router";
 import { setHeadContext, getHeadContext } from "@flare/runtime/head";
-import { renderComponent } from "@flare/runtime";
+import { renderComponent } from "@flare/runtime/server";
 import { renderPage, htmlDocument } from "./render.js";
 import { handleRemote } from "./remote.js";
 import { remapStack } from "./sourcemap.js";
@@ -25,6 +25,12 @@ export class FlareServer {
 		const contentLength = request.headers.get("content-length");
 		if (contentLength && parseInt(contentLength, 10) > 1048576) {
 			return new Response("Payload Too Large", { status: 413 });
+		} else if (
+			!contentLength &&
+			request.body &&
+			pathname.startsWith("/_flare/remote/")
+		) {
+			// Chunked encoding: limit body reading in handleRemote via size-limited reader
 		}
 
 		if (pathname.startsWith("/_flare/remote/")) {
@@ -56,16 +62,20 @@ export class FlareServer {
 		setHeadContext({ title: null, meta: [], links: [] });
 
 		let tree = null;
+		let resumableState = null;
 		try {
 			for (let i = matches.length - 1; i >= 0; i--) {
 				const m = matches[i];
 				tree = m.component({ ...m.params, children: tree });
+				if (m.component.__flare_state) {
+					resumableState = m.component.__flare_state;
+				}
 			}
 		} catch (err) {
 			return await this.renderError(err, pathname, opts);
 		}
 
-		return this.emitHtml(tree, opts);
+		return this.emitHtml(tree, { ...opts, resumableState });
 	}
 
 	async renderError(err, pathname, opts = {}) {
@@ -103,7 +113,7 @@ export class FlareServer {
 		const headCtx = getHeadContext();
 		const status = opts.status || 200;
 		const nonce = crypto.randomUUID();
-
+		const resumableState = opts.resumableState || null;
 		const csp =
 			opts.csp !== false
 				? [
@@ -131,11 +141,16 @@ export class FlareServer {
 			return new Response(bodyStream, { status, headers });
 		}
 
-		const bodyStream = renderPage(() => tree, { head: headCtx, nonce });
+		const bodyStream = renderPage(() => tree, {
+			head: headCtx,
+			nonce,
+			resumableState,
+		});
 		const docStream = htmlDocument(bodyStream, {
 			head: headCtx,
 			nonce,
 			csp: csp || undefined,
+			resumableState,
 		});
 		const headers = { "Content-Type": "text/html" };
 		if (csp) headers["Content-Security-Policy"] = csp;

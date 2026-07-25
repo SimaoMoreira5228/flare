@@ -6,15 +6,33 @@ export function viewTransition(fn) {
 
 import { Result } from "./result.js";
 
+let _resumableState = null;
+
+export function setResumableCollector(state) {
+	_resumableState = state;
+}
+
+export function clearResumableCollector() {
+	_resumableState = null;
+}
+
 export function $signal(initial) {
 	const read = () => initial;
 	read.set = () => {};
 	read.update = () => {};
+	if (_resumableState) {
+		_resumableState.signals ??= {};
+		_resumableState.signals[initial] ??= initial;
+	}
 	return read;
 }
 
 export function $derived(fn) {
-	return fn;
+	const val = fn();
+	if (_resumableState) {
+		_resumableState.derived ??= {};
+	}
+	return () => val;
 }
 
 export function $effect() {}

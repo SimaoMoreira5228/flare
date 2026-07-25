@@ -86,7 +86,9 @@ export function createCompilerClient(opts = {}) {
 							pending.delete(msg.id);
 							entry.resolve(msg);
 						}
-					} catch (_e) {}
+					} catch (_e) {
+						console.warn("[flare] Failed to parse compiler response:", _e);
+					}
 				} else break;
 			}
 		});

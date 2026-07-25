@@ -76,8 +76,24 @@ function register(name, fn, opts) {
 	return { name: id, ...opts };
 }
 
-async function validateArgs(schema, arg) {
+function sanitizeMessage(msg) {
+	if (typeof msg !== "string") return "Internal error";
+	const dangerous = [
+		process.cwd?.() || "",
+		process.env?.HOME || "",
+		process.env?.USER || "",
+		process.env?.PWD || "",
+	].filter(Boolean);
+	let sanitized = msg;
+	for (const d of dangerous) {
+		sanitized = sanitized.replaceAll(d, "[redacted]");
+	}
+	return sanitized.slice(0, 500);
+}
+
+async function validateArgs(schema, args) {
 	if (!schema) return null;
+	const arg = args.length <= 1 ? args[0] : args;
 	const std = schema["~standard"];
 	if (std) {
 		const result = await std.validate(arg);
@@ -94,7 +110,7 @@ async function validateArgs(schema, arg) {
 		try {
 			schema.parse(arg);
 		} catch (err) {
-			return [{ message: err.message }];
+			return [{ message: "Validation failed" }];
 		}
 	}
 	return null;
@@ -105,12 +121,14 @@ export async function dispatchRemote(name, args) {
 	if (!entry) {
 		return {
 			status: 404,
-			body: { error: `Remote function '${name}' not found` },
+			body: { error: "Not found" },
 		};
 	}
-	const issues = await validateArgs(entry.opts.schema, args[0]);
-	if (issues) {
-		return { status: 422, body: { error: "Validation failed", issues } };
+	if (entry.opts.schema && args.length > 0) {
+		const issues = await validateArgs(entry.opts.schema, args);
+		if (issues) {
+			return { status: 422, body: { error: "Validation failed", issues } };
+		}
 	}
 	try {
 		if (entry.opts.type === "live_query") {
@@ -157,7 +175,8 @@ export async function dispatchRemote(name, args) {
 		return { status: 200, body: result };
 	} catch (err) {
 		const status = err.status || 500;
-		return { status, body: { error: err.message, status } };
+		console.error("[flare] Remote function error:", err);
+		return { status, body: { error: sanitizeMessage(err.message), status } };
 	}
 }
 
@@ -169,14 +188,24 @@ export async function handleRemote(request, { reRender } = {}) {
 
 	const origin = request.headers.get("origin");
 	const host = request.headers.get("host");
-	if (origin && host && !origin.includes(host)) {
-		return new Response(
-			JSON.stringify({ error: "Security Violation: Invalid Origin" }),
-			{
-				status: 403,
-				headers: { "Content-Type": "application/json" },
-			},
-		);
+	if (origin && host) {
+		try {
+			const originUrl = new URL(origin);
+			if (originUrl.host !== host) {
+				return new Response(
+					JSON.stringify({ error: "Security Violation: Invalid Origin" }),
+					{
+						status: 403,
+						headers: { "Content-Type": "application/json" },
+					},
+				);
+			}
+		} catch {
+			return new Response(
+				JSON.stringify({ error: "Security Violation: Invalid Origin" }),
+				{ status: 403, headers: { "Content-Type": "application/json" } },
+			);
+		}
 	}
 
 	const csrfToken = request.headers.get("x-flare-csrf");
@@ -220,9 +249,10 @@ export async function handleRemote(request, { reRender } = {}) {
 						);
 					}
 				} catch (e) {
+					console.error("[flare] SSE generator error:", e);
 					await writer.write(
 						new TextEncoder().encode(
-							`event: error\ndata: ${JSON.stringify({ error: e.message })}\n\n`,
+							`event: error\ndata: ${JSON.stringify({ error: "Stream error" })}\n\n`,
 						),
 					);
 				}
@@ -261,9 +291,13 @@ export async function handleRemote(request, { reRender } = {}) {
 			headers: { "Content-Type": "application/json" },
 		});
 	} catch (err) {
-		return new Response(JSON.stringify({ error: err.message }), {
-			status: 400,
-			headers: { "Content-Type": "application/json" },
-		});
+		console.error("[flare] Remote handler error:", err);
+		return new Response(
+			JSON.stringify({ error: sanitizeMessage(err.message) }),
+			{
+				status: 400,
+				headers: { "Content-Type": "application/json" },
+			},
+		);
 	}
 }

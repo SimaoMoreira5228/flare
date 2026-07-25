@@ -2,6 +2,7 @@ import { $ok, $error } from "./result.js";
 import { unflatten } from "./serialize.js";
 
 const queryRegistry = new Map();
+const CACHE_MAX = 100;
 
 export function query(schema, fn) {
 	if (typeof schema === "function") {
@@ -11,30 +12,44 @@ export function query(schema, fn) {
 
 	const cache = new Map();
 	const inflight = new Map();
+	const cacheKeys = [];
+
+	function evictIfNeeded() {
+		if (cacheKeys.length > CACHE_MAX) {
+			const oldest = cacheKeys.shift();
+			cache.delete(oldest);
+		}
+	}
 
 	const remote = async (...args) => {
 		if (typeof document === "undefined") return $ok(await fn(...args));
 		const key = stableHash(args);
 		const cached = cache.get(key);
 		if (cached && !cached.stale) return cached.value;
-		if (inflight.has(key)) return inflight.get(key);
+
+		const pending = inflight.get(key);
+		if (pending) return pending;
 
 		const promise = (async () => {
-			const endpoint = remote.stableId || remote.name;
-			const res = await fetch(`/_flare/remote/${endpoint}`, {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Flare-CSRF":
-						(typeof window !== "undefined" && window.__flare_csrf) || "",
-				},
-				body: JSON.stringify({ args, type: "query" }),
-			});
-			if (!res.ok) return $error(await res.text());
-			const data = unflatten(await res.json());
-			cache.set(key, { value: $ok(data), stale: false });
-			inflight.delete(key);
-			return $ok(data);
+			try {
+				const endpoint = remote.stableId || remote.name;
+				const res = await fetch(`/_flare/remote/${endpoint}`, {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Flare-CSRF":
+							(typeof window !== "undefined" && window.__flare_csrf) || "",
+					},
+					body: JSON.stringify({ args, type: "query" }),
+				});
+				if (!res.ok) return $error(await res.text());
+				const data = unflatten(await res.json());
+				cache.set(key, { value: $ok(data), stale: false });
+				evictIfNeeded();
+				return $ok(data);
+			} finally {
+				inflight.delete(key);
+			}
 		})();
 
 		inflight.set(key, promise);
@@ -44,18 +59,19 @@ export function query(schema, fn) {
 	remote.refresh = (...args) => {
 		const key = stableHash(args);
 		cache.delete(key);
+		inflight.delete(key);
 		return remote(...args);
 	};
 
 	remote.invalidate = (...args) => {
 		const key = stableHash(args);
-		const entry = cache.get(key);
-		if (entry) entry.stale = true;
+		cache.delete(key);
 	};
 
 	remote.__updateCache = (value, args = []) => {
 		const key = stableHash(args);
 		cache.set(key, { value: $ok(value), stale: false });
+		evictIfNeeded();
 	};
 
 	remote.name = fn.name || "anonymous";
@@ -91,7 +107,11 @@ export function queryLive(schema, fn) {
 			body: JSON.stringify({ args, type: "live_query" }),
 		});
 
-		if (!res.ok) throw new Error(await res.text());
+		if (!res.ok) {
+			const text = await res.text();
+			yield $error(text || "Live query failed");
+			return;
+		}
 		const reader = res.body.getReader();
 		const decoder = new TextDecoder();
 		let buffer = "";
@@ -108,7 +128,9 @@ export function queryLive(schema, fn) {
 					if (line.startsWith("data: ")) {
 						try {
 							yield unflatten(JSON.parse(line.slice(6)));
-						} catch {}
+						} catch (e) {
+							console.warn("[flare] SSE parse error:", e);
+						}
 					}
 				}
 			}
@@ -142,7 +164,10 @@ export function command(schema, fn) {
 			},
 			body: JSON.stringify({ args, type: "command" }),
 		});
-		const rawData = await res.json().catch(() => ({}));
+		const rawData = await res.json().catch(() => {
+			console.warn("[flare] Failed to parse command response");
+			return {};
+		});
 		const data = unflatten(rawData);
 		if (!res.ok) {
 			return $error(data.error || "Request failed");
@@ -201,7 +226,10 @@ export function form(schema, fn) {
 			},
 			body: formData,
 		});
-		const rawData = await res.json().catch(() => ({}));
+		const rawData = await res.json().catch(() => {
+			console.warn("[flare] Failed to parse form response");
+			return {};
+		});
 		const data = unflatten(rawData);
 		if (!res.ok) {
 			return $error(data.error || "Request failed");

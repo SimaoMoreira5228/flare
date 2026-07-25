@@ -1,7 +1,7 @@
 export function setupLinks(router, onNavigate) {
-	if (typeof document === "undefined") return;
+	if (typeof document === "undefined") return () => {};
 
-	document.addEventListener("click", (e) => {
+	const onClick = (e) => {
 		const link = e.target.closest("a");
 		if (
 			!link ||
@@ -30,7 +30,9 @@ export function setupLinks(router, onNavigate) {
 		} else {
 			navigate();
 		}
-	});
+	};
+
+	document.addEventListener("click", onClick);
 
 	const observer = new IntersectionObserver(
 		(entries) => {
@@ -48,7 +50,7 @@ export function setupLinks(router, onNavigate) {
 		{ rootMargin: "100px" },
 	);
 
-	document.addEventListener("mouseover", (e) => {
+	const onMouseOver = (e) => {
 		const link = e.target.closest("a");
 		if (!link) return;
 
@@ -56,7 +58,9 @@ export function setupLinks(router, onNavigate) {
 		if (url.origin === location.origin) {
 			router.prefetch(url.pathname);
 		}
-	});
+	};
+
+	document.addEventListener("mouseover", onMouseOver);
 
 	const scan = () => {
 		document.querySelectorAll("a:not([data-flare-reload])").forEach((a) => {
@@ -86,6 +90,8 @@ export function setupLinks(router, onNavigate) {
 	mutator.observe(document.body, { childList: true, subtree: true });
 
 	return () => {
+		document.removeEventListener("click", onClick);
+		document.removeEventListener("mouseover", onMouseOver);
 		observer.disconnect();
 		mutator.disconnect();
 	};

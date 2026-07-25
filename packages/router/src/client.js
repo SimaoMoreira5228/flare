@@ -4,6 +4,7 @@ import { rehydrateIslands, disposeAllIslands } from "@flare/runtime";
 
 export function createClientRouter(manifest) {
 	const router = new Router(manifest);
+	let currentAbort = null;
 
 	function runDeferredScripts(root) {
 		for (const s of root.querySelectorAll('script[type="flare/defer"]')) {
@@ -33,7 +34,9 @@ export function createClientRouter(manifest) {
 					if (m.content) el.setAttribute("content", m.content);
 					document.head.appendChild(el);
 				}
-			} catch {}
+			} catch (e) {
+				console.warn("[flare] Failed to parse head meta:", e);
+			}
 		}
 	}
 
@@ -59,10 +62,20 @@ export function createClientRouter(manifest) {
 	}
 
 	async function navigate(pathname) {
-		const url = pathname + location.search + location.hash;
+		if (currentAbort) {
+			currentAbort.abort();
+		}
+		const abortController = new AbortController();
+		currentAbort = abortController;
+
+		const search = location.search;
+		const hash = location.hash;
+		const urlPath = pathname.includes("?") ? pathname.split("?")[0] : pathname;
+		const url = urlPath + search + hash;
 
 		try {
 			const res = await fetch(url, {
+				signal: abortController.signal,
 				headers: { "X-Flare-Navigate": "1" },
 			});
 			if (!res.ok) {
@@ -112,28 +125,39 @@ export function createClientRouter(manifest) {
 				router.prefetch(pathname);
 			};
 
-			if (document.startViewTransition) {
-				const t = document.startViewTransition(() => updateDOM());
-				await t.finished;
-			} else {
-				await updateDOM();
+			try {
+				if (document.startViewTransition) {
+					const t = document.startViewTransition(() => updateDOM());
+					await t.finished;
+				} else {
+					await updateDOM();
+				}
+			} catch (viewErr) {
+				if (!abortController.signal.aborted) {
+					await updateDOM();
+				}
 			}
-		} catch {
+		} catch (err) {
+			if (err.name === "AbortError") return;
 			window.location.href = url;
 		}
 	}
 
 	const cleanup = setupLinks(router, navigate);
 
-	window.addEventListener("popstate", () => {
+	const onPopState = () => {
 		navigate(location.pathname);
-	});
-
+	};
+	window.addEventListener("popstate", onPopState);
 	window.__flare_navigate = navigate;
 
 	return () => {
 		cleanup();
-		window.removeEventListener("popstate", navigate);
+		window.removeEventListener("popstate", onPopState);
 		delete window.__flare_navigate;
+		if (currentAbort) {
+			currentAbort.abort();
+			currentAbort = null;
+		}
 	};
 }

@@ -52,10 +52,12 @@ export default function flarePlugin(opts = {}) {
 		resolveId(id) {
 			if (id.startsWith("\0virtual:flare-style:")) return id;
 			if (id === "virtual:flare-manifest") return "\0virtual:flare-manifest";
+			if (id.startsWith("\0virtual:flare-dts:")) return id;
 		},
 
 		load(id) {
 			if (id.startsWith("\0virtual:flare-style:")) return STYLES.get(id) || "";
+			if (id.startsWith("\0virtual:flare-dts:")) return ""; // DTS served as side-channel asset
 			if (id === "\0virtual:flare-manifest") {
 				const routesDir = join(config.root, "src/routes");
 				const manifest = generateManifest(routesDir);
@@ -141,14 +143,27 @@ export default function flarePlugin(opts = {}) {
 				js = `import ${JSON.stringify(virtualId)};\n${js}`;
 			}
 
-			if (result.dts_code && config?.command === "build") {
+			if (result.dts_code) {
 				const relPath = relative(config.root, id);
-				const dtsPath = relPath.replace(/\.(flare|jsx|tsx|md)$/, ".d.ts");
-				this.emitFile({
-					type: "asset",
-					fileName: dtsPath,
-					source: result.dts_code,
-				});
+				const dtsPath = relPath.replace(
+					/\.(flare|jsx|tsx|md|remote\.ts)$/,
+					".d.ts",
+				);
+				const virtualDtsId = `\0virtual:flare-dts:${result.file_id}.d.ts`;
+				STYLES.set(virtualDtsId, result.dts_code);
+				if (config?.command === "build") {
+					this.emitFile({
+						type: "asset",
+						fileName: dtsPath,
+						source: result.dts_code,
+					});
+				} else {
+					this.emitFile({
+						type: "asset",
+						fileName: dtsPath,
+						source: result.dts_code,
+					});
+				}
 			}
 
 			if (

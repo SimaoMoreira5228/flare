@@ -11,6 +11,7 @@ pub struct JsxLower {
 	pub styles: Vec<ScopedStyle>,
 	pub next_id: NodeId,
 	pub source: String,
+	pub resumable: bool,
 }
 
 impl JsxLower {
@@ -26,6 +27,7 @@ impl JsxLower {
 			styles: Vec::new(),
 			next_id: 1,
 			source: source.to_string(),
+			resumable: false,
 		}
 	}
 
@@ -33,6 +35,10 @@ impl JsxLower {
 		let id = self.next_id;
 		self.next_id += 1;
 		id
+	}
+
+	pub fn set_resumable(&mut self, val: bool) {
+		self.resumable = val;
 	}
 
 	pub fn into_ir(self) -> ComponentIR {
@@ -46,6 +52,7 @@ impl JsxLower {
 			imports: self.imports,
 			raw_js: self.raw_js,
 			styles: self.styles,
+			resumable: self.resumable,
 		}
 	}
 
@@ -60,6 +67,7 @@ impl JsxLower {
 			imports: std::mem::take(&mut self.imports),
 			raw_js: std::mem::take(&mut self.raw_js),
 			styles: std::mem::take(&mut self.styles),
+			resumable: self.resumable,
 		}
 	}
 }
