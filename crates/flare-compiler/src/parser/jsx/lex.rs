@@ -131,6 +131,22 @@ impl<'a> Parser<'a> {
 		s
 	}
 
+	pub fn skip_ts_generics(&mut self) {
+		if self.peek() != Some('<') {
+			return;
+		}
+		self.advance();
+		let mut depth = 1i32;
+		while self.pos < self.chars.len() && depth > 0 {
+			match self.chars[self.pos] {
+				'<' => depth += 1,
+				'>' => depth -= 1,
+				_ => {}
+			}
+			self.pos += 1;
+		}
+	}
+
 	pub fn read_brace_expr(&mut self) -> String {
 		self.skip_ws();
 		if self.peek() != Some('{') {

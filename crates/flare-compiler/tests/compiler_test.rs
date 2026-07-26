@@ -103,6 +103,13 @@ fn jsx_counter_compile() {
 }
 
 #[test]
+fn jsx_map_compile() {
+	let output = compile_jsx(&fixture("map.jsx"));
+	assert_json_snapshot!("jsx_map_compile__summary", summary(&output));
+	insta::assert_snapshot!("jsx_map_compile__js", &output.js_code);
+}
+
+#[test]
 fn jsx_todos_compile() {
 	let output = compile_jsx(&fixture("todos.tsx"));
 	assert_json_snapshot!("jsx_todos_compile__summary", summary(&output));

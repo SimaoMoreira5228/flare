@@ -66,7 +66,7 @@ export default function flarePlugin(opts = {}) {
 					const pageRef = "/" + relative(config.root, route.file);
 					result = result.replace(
 						"</head>",
-						`  <script type="module" src="${pageRef}?import&t=${Date.now()}"><\/script>\n</head>`,
+						`  <script type="module" src="${pageRef}?import&t=${Date.now()}"></script>\n</head>`,
 					);
 				}
 			}

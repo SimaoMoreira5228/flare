@@ -118,7 +118,11 @@ fn eliminate_dead_derived(component: &mut ComponentIR, derived_readers: &HashMap
 }
 
 fn propagate_signal_to_text(component: &mut ComponentIR, signal_names: &HashSet<String>) {
-	walk::walk_nodes_mut(&mut component.root, &mut |node| {
+	propagate_signal_to_text_nodes(&mut component.root, signal_names);
+}
+
+fn propagate_signal_to_text_nodes(nodes: &mut [IRNode], signal_names: &HashSet<String>) {
+	for node in nodes.iter_mut() {
 		if let IRNode::ReactiveText(rt) = node {
 			let has_signal_ref = signal_names
 				.iter()
@@ -131,7 +135,29 @@ fn propagate_signal_to_text(component: &mut ComponentIR, signal_names: &HashSet<
 				});
 			}
 		}
-	});
+		match node {
+			IRNode::Element(el) => propagate_signal_to_text_nodes(&mut el.children, signal_names),
+			IRNode::Component(c) => propagate_signal_to_text_nodes(&mut c.children, signal_names),
+			IRNode::Fragment(f) => propagate_signal_to_text_nodes(&mut f.children, signal_names),
+			IRNode::BlockIf(b) => {
+				propagate_signal_to_text_nodes(&mut b.consequent, signal_names);
+				propagate_signal_to_text_nodes(&mut b.alternate, signal_names);
+			}
+			IRNode::BlockAwait(a) => {
+				propagate_signal_to_text_nodes(&mut a.pending, signal_names);
+				propagate_signal_to_text_nodes(&mut a.then_body, signal_names);
+				propagate_signal_to_text_nodes(&mut a.catch_body, signal_names);
+			}
+			IRNode::BlockWhile(w) => propagate_signal_to_text_nodes(&mut w.body, signal_names),
+			IRNode::BlockSwitch(s) => {
+				for c in &mut s.cases {
+					propagate_signal_to_text_nodes(&mut c.body, signal_names);
+				}
+			}
+			IRNode::Slot(s) => propagate_signal_to_text_nodes(&mut s.fallback, signal_names),
+			_ => {}
+		}
+	}
 }
 
 fn eliminate_dead_branches(nodes: &mut Vec<IRNode>) {

@@ -15,6 +15,13 @@ impl Parser<'_> {
 			return None;
 		}
 		self.skip_ws();
+
+		// HACK: skip TypeScript generic type arguments like <Todo[]>, <Map<string, number>>
+		if self.peek() == Some('<') {
+			self.skip_ts_generics();
+			self.skip_ws();
+		}
+
 		if self.peek() == Some('(') {
 			self.advance();
 			let mut args = Vec::new();

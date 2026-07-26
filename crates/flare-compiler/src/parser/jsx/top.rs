@@ -29,6 +29,10 @@ impl Parser<'_> {
 				self.parse_function_decl(&mut lowerer)?;
 				continue;
 			}
+			if self.starts_with("interface") || self.starts_with("type") || self.starts_with("enum") {
+				self.skip_ts_decl();
+				continue;
+			}
 			self.skip_to_semicolon_or_brace();
 		}
 		Ok(lowerer.into_ir())
@@ -291,6 +295,36 @@ impl Parser<'_> {
 				_ => {}
 			}
 			self.pos += 1;
+		}
+	}
+
+	fn skip_ts_decl(&mut self) {
+		while self.pos < self.chars.len() {
+			match self.chars[self.pos] {
+				'{' => {
+					let mut depth = 1i32;
+					self.pos += 1;
+					while self.pos < self.chars.len() && depth > 0 {
+						match self.chars[self.pos] {
+							'{' => depth += 1,
+							'}' => depth -= 1,
+							_ => {}
+						}
+						if depth > 0 {
+							self.pos += 1;
+						}
+					}
+					self.pos += 1;
+					return;
+				}
+				';' => {
+					self.pos += 1;
+					return;
+				}
+				_ => {
+					self.pos += 1;
+				}
+			}
 		}
 	}
 

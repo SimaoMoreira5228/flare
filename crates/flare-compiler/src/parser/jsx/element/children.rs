@@ -72,6 +72,14 @@ impl Parser<'_> {
 							}));
 						}
 					} else {
+						match self.try_parse_map_with_jsx(lowerer) {
+							Ok(Some(block)) => {
+								children.push(IRNode::BlockEach(block));
+								continue;
+							}
+							Ok(None) => {}
+							Err(e) => return Err(e),
+						}
 						let mut depth = 1i32;
 						let mut expr = String::new();
 						while self.pos < self.chars.len() && depth > 0 {
@@ -134,5 +142,185 @@ impl Parser<'_> {
 			}
 		}
 		Ok(())
+	}
+
+	pub(super) fn try_parse_map_with_jsx(&mut self, lowerer: &mut JsxLower) -> Result<Option<BlockEach>> {
+		let saved = self.pos;
+
+		let mut brace_depth = 1i32;
+		let mut paren_depth = 0u32;
+		let mut bracket_depth = 0u32;
+		let mut found_map = false;
+		let mut iterable_end = 0;
+		let mut scan_pos = self.pos;
+
+		while scan_pos < self.chars.len() && brace_depth > 0 {
+			let c = self.chars[scan_pos];
+			match c {
+				'{' => brace_depth += 1,
+				'}' => brace_depth -= 1,
+				'(' => paren_depth += 1,
+				')' if paren_depth > 0 => paren_depth -= 1,
+				'[' => bracket_depth += 1,
+				']' if bracket_depth > 0 => bracket_depth -= 1,
+				'.' if paren_depth == 0
+					&& bracket_depth == 0
+					&& scan_pos + 4 < self.chars.len()
+					&& self.chars[scan_pos + 1] == 'm'
+					&& self.chars[scan_pos + 2] == 'a'
+					&& self.chars[scan_pos + 3] == 'p'
+					&& self.chars[scan_pos + 4] == '(' =>
+				{
+					found_map = true;
+					iterable_end = scan_pos;
+					scan_pos += 5;
+					continue;
+				}
+				_ => {}
+			}
+			scan_pos += 1;
+		}
+
+		if !found_map {
+			self.pos = saved;
+			return Ok(None);
+		}
+
+		self.pos = saved;
+
+		let iterable: String = self.chars[saved..iterable_end].iter().collect();
+		self.pos = iterable_end;
+
+		self.advance();
+		self.advance();
+		self.advance();
+		self.advance();
+		self.advance();
+
+		self.skip_ws();
+
+		let mut index_name: Option<String> = None;
+		let item_name;
+
+		if self.peek() == Some('(') {
+			self.advance();
+			self.skip_ws();
+			item_name = self.read_ident();
+			self.skip_ws();
+			if self.peek() == Some(':') {
+				self.skip_ts_annotation();
+				self.skip_ws();
+			}
+			if self.peek() == Some(',') {
+				self.advance();
+				self.skip_ws();
+				index_name = Some(self.read_ident());
+			}
+			self.skip_ws();
+			if self.peek() == Some(')') {
+				self.advance();
+			}
+		} else {
+			item_name = self.read_ident();
+			self.skip_ws();
+			if self.peek() == Some(':') {
+				self.skip_ts_annotation();
+				self.skip_ws();
+			}
+		}
+
+		self.skip_ws();
+
+		if self.peek() != Some('=') || self.peek_nth(1) != Some('>') {
+			self.pos = saved;
+			return Ok(None);
+		}
+		self.advance();
+		self.advance();
+		self.skip_ws();
+
+		let mut body = Vec::new();
+
+		if self.peek() == Some('<') {
+			if self.peek_nth(1) == Some('>') {
+				self.advance();
+				self.advance();
+				self.parse_jsx_children(lowerer, &mut body, true)?;
+			} else {
+				self.parse_jsx_element_deep(lowerer, Some(&mut body))?;
+			}
+		} else if self.peek() == Some('(') {
+			self.advance();
+			self.skip_ws();
+			if self.peek() == Some('<') {
+				if self.peek_nth(1) == Some('>') {
+					self.advance();
+					self.advance();
+					self.parse_jsx_children(lowerer, &mut body, true)?;
+				} else {
+					self.parse_jsx_element_deep(lowerer, Some(&mut body))?;
+				}
+			}
+			self.skip_ws();
+			if self.peek() == Some(')') {
+				self.advance();
+			}
+		} else {
+			self.pos = saved;
+			return Ok(None);
+		}
+
+		self.skip_ws();
+		if self.peek() == Some(')') {
+			self.advance();
+		} else {
+			self.pos = saved;
+			return Ok(None);
+		}
+
+		self.skip_ws();
+		if self.peek() == Some('}') {
+			self.advance();
+		} else {
+			self.pos = saved;
+			return Ok(None);
+		}
+
+		let id = lowerer.next_id();
+		Ok(Some(BlockEach {
+			id,
+			iterable,
+			item_name,
+			index_name,
+			key_name: None,
+			body,
+			span: Span {
+				start: saved.saturating_sub(1),
+				end: self.pos,
+			},
+		}))
+	}
+
+	fn skip_ts_annotation(&mut self) {
+		self.advance();
+		self.skip_ws();
+		let mut depth = 0u32;
+		loop {
+			match self.peek() {
+				Some(',') | Some(')') | Some('=') | Some('>') if depth == 0 => break,
+				Some('<') | Some('{') => {
+					depth += 1;
+					self.advance();
+				}
+				Some('>') | Some('}') if depth > 0 => {
+					depth -= 1;
+					self.advance();
+				}
+				Some(_) => {
+					self.advance();
+				}
+				None => break,
+			}
+		}
 	}
 }

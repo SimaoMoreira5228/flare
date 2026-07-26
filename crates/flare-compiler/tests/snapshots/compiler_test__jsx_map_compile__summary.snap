@@ -1,0 +1,9 @@
+---
+source: crates/flare-compiler/tests/compiler_test.rs
+expression: summary(&output)
+---
+{
+  "has_css": false,
+  "has_dts": false,
+  "js_lines": 30
+}
