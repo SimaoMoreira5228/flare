@@ -1,0 +1,12 @@
+<style>
+	.card { background: #1e293b; border-radius: 8px; padding: 1.5rem; border: 1px solid #334155; }
+	.card .chart-placeholder { height: 200px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 0.9rem; background: #0f172a; border-radius: 4px; margin-top: 1rem; }
+</style>
+
+<h1 style="margin:0 0 1rem">Analytics</h1>
+<p style="color:#94a3b8;margin:0 0 2rem;font-size:0.9rem">Real-time metrics and charts.</p>
+
+<div class="card">
+	<h3>Page Views (Last 30 Days)</h3>
+	<div class="chart-placeholder">Chart placeholder — integrate your chart library here</div>
+</div>

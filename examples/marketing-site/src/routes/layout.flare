@@ -1,0 +1,42 @@
+$head({
+	title: "Example Corp — Demo Site",
+	meta: [
+		{ name: "description", content: "This is a demo site built with Flare. All content is placeholder." },
+		{ property: "og:title", content: "Example Corp" },
+		{ property: "og:description", content: "Demo site — not a real company." },
+	],
+})
+
+<style>
+	* { box-sizing: border-box; }
+	body { font-family: 'Inter', system-ui, sans-serif; margin: 0; color: #1a1a2e; background: #fff; }
+	nav { display: flex; align-items: center; gap: 2rem; padding: 1rem 2rem; border-bottom: 1px solid #eee; }
+	nav .logo { font-weight: 700; font-size: 1.2rem; color: #1a1a2e; text-decoration: none; }
+	nav a { text-decoration: none; color: #555; font-size: 0.9rem; }
+	nav a:hover { color: #1a1a2e; }
+	nav .cta { margin-left: auto; background: #1a1a2e; color: #fff !important; padding: 0.5rem 1rem; border-radius: 6px; }
+	footer { border-top: 1px solid #eee; padding: 2rem; text-align: center; color: #888; font-size: 0.85rem; margin-top: 4rem; }
+	main { max-width: 960px; margin: 0 auto; padding: 0 1rem; }
+	h1 { font-size: 2.5rem; line-height: 1.2; }
+	h2 { font-size: 1.8rem; margin-top: 2rem; }
+	p { line-height: 1.7; color: #444; }
+	.hero { text-align: center; padding: 4rem 0; }
+	.hero p { font-size: 1.1rem; max-width: 600px; margin: 1rem auto; }
+	.btn { display: inline-block; background: #1a1a2e; color: #fff; padding: 0.7rem 1.5rem; border-radius: 6px; text-decoration: none; font-weight: 500; margin-top: 1rem; }
+</style>
+
+<nav>
+	<a class="logo" href="/">Example Corp</a>
+	<a href="/">Home</a>
+	<a href="/about">About</a>
+	<a href="/blog">Blog</a>
+	<a class="cta" href="/contact">Contact</a>
+</nav>
+
+<main>
+	{props.children}
+</main>
+
+<footer>
+	Demo site built with Flare. Not a real company.
+</footer>

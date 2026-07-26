@@ -1,0 +1,67 @@
+let count = $signal(0)
+
+<style>
+	* { box-sizing: border-box; }
+	body { font-family: system-ui, sans-serif; margin: 0; background: #f9fafb; color: #111; }
+	.hero { text-align: center; padding: 4rem 1rem 2rem; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #fff; }
+	.hero h1 { margin: 0; font-size: 2.5rem; }
+	.hero p { margin: 0.5rem 0 0; opacity: 0.9; }
+	.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; padding: 2rem; max-width: 960px; margin: 0 auto; }
+	.card { background: #fff; border-radius: 12px; padding: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); text-decoration: none; color: inherit; display: block; transition: 0.15s; }
+	.card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.15); transform: translateY(-2px); }
+	.card h2 { margin: 0 0 0.5rem; font-size: 1.2rem; }
+	.card p { margin: 0; font-size: 0.9rem; color: #666; }
+	.card .badge { display: inline-block; font-size: 0.7rem; padding: 0.15rem 0.4rem; border-radius: 4px; background: #e5e7eb; color: #555; margin-right: 0.3rem; margin-top: 0.5rem; }
+	.demo { max-width: 600px; margin: 2rem auto; padding: 0 1rem; text-align: center; }
+	.demo button { padding: 0.5rem 1rem; border: none; border-radius: 6px; background: #667eea; color: #fff; cursor: pointer; font-size: 1rem; }
+	.demo button:hover { background: #5a6fd6; }
+	.demo .count { font-size: 3rem; font-weight: 700; color: #667eea; margin: 0.5rem 0; }
+	section { max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+	section h2 { border-bottom: 2px solid #e5e7eb; padding-bottom: 0.5rem; }
+</style>
+
+<div class="hero">
+	<h1>Flare Kitchen Sink</h1>
+	<p>All template formats, framework interop, islands, and server functions in one project.</p>
+</div>
+
+<section>
+	<h2>Interactive Demo (Resumable)</h2>
+	<p>This page uses <code>hydration = "resumable"</code>. The factory does NOT run on the client — signals are restored from SSR state, event handlers re-attached.</p>
+
+	<div class="demo">
+		<div class="count">{count()}</div>
+		<button @click={() => count.set(count() + 1)}>Increment</button>
+		<button @click={() => count.set(0)} style="margin-left:0.5rem">Reset</button>
+	</div>
+</section>
+
+<div class="cards">
+	<a class="card" href="/about">
+		<h2>About (JSX)</h2>
+		<p>A page written in JSX with TypeScript types.</p>
+		<div>
+			<span class="badge">.jsx</span>
+			<span class="badge">JSX</span>
+		</div>
+	</a>
+
+	<a class="card" href="/blog">
+		<h2>Blog (Markdown)</h2>
+		<p>Content pages written in Markdown with pulldown-cmark.</p>
+		<div>
+			<span class="badge">.md</span>
+			<span class="badge">markdown</span>
+		</div>
+	</a>
+
+	<a class="card" href="/widgets">
+		<h2>Widgets (Islands + Interop)</h2>
+		<p>A Svelte 5 counter and a Vue 3 todo list, mounted as Flare islands.</p>
+		<div>
+			<span class="badge">.svelte</span>
+			<span class="badge">.vue</span>
+			<span class="badge">client:visible</span>
+		</div>
+	</a>
+</div>

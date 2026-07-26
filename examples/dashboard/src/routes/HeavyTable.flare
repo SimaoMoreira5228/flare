@@ -1,0 +1,61 @@
+let data = $signal([])
+let loading = $signal(true)
+
+$effect(async () => {
+	loading.set(true)
+	await new Promise(r => setTimeout(r, 500))
+	data.set(Array.from({ length: 20 }, (_, i) => ({
+		id: i + 1,
+		name: `Service ${String.fromCharCode(65 + (i % 26))}${i}`,
+		status: ["healthy", "degraded", "down"][Math.floor(Math.random() * 3)],
+		latency: Math.floor(Math.random() * 200) + 10,
+		requests: Math.floor(Math.random() * 50000) + 1000,
+	})))
+	loading.set(false)
+})
+
+let statusDot = (s) => {
+	const color = s === "healthy" ? "green" : s === "degraded" ? "yellow" : "red"
+	return <span class={"dot " + color}></span>
+}
+
+<style>
+	.widget-card { background: #1e293b; border-radius: 8px; padding: 1rem; border: 1px solid #334155; }
+	table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+	th { text-align: left; color: #94a3b8; padding: 0.6rem 0.5rem; border-bottom: 1px solid #334155; font-weight: 500; }
+	td { padding: 0.5rem; border-bottom: 1px solid #1e293b; }
+	.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.4rem; }
+	.green { background: #22c55e; }
+	.yellow { background: #eab308; }
+	.red { background: #ef4444; }
+	.loading { text-align: center; padding: 2rem; color: #94a3b8; }
+</style>
+
+<div class="widget-card">
+	{loading() ? (
+		<div class="loading">Loading services...</div>
+	) : (
+		<table>
+			<thead>
+				<tr>
+					<th>ID</th>
+					<th>Name</th>
+					<th>Status</th>
+					<th>Latency (ms)</th>
+					<th>Requests</th>
+				</tr>
+			</thead>
+			<tbody>
+				for (row of data()) {
+					<tr>
+						<td>{row.id}</td>
+						<td>{row.name}</td>
+						<td>{statusDot(row.status)}{row.status}</td>
+						<td>{row.latency}</td>
+						<td>{row.requests.toLocaleString()}</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	)}
+</div>

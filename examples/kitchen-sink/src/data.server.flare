@@ -1,0 +1,16 @@
+const items = [
+	{ id: 1, name: "Reactive signals", category: "runtime" },
+	{ id: 2, name: "Compiler optimization", category: "compiler" },
+	{ id: 3, name: "Island hydration", category: "runtime" },
+	{ id: 4, name: "Scoped CSS", category: "compiler" },
+	{ id: 5, name: "Server functions", category: "server" },
+	{ id: 6, name: "Markdown pages", category: "compiler" },
+	{ id: 7, name: "Framework interop", category: "runtime" },
+	{ id: 8, name: "Resumability", category: "runtime" },
+]
+
+export const getFeatures = query(async ({ category } = {}) => {
+	await new Promise(r => setTimeout(r, 300))
+	if (category) return items.filter(i => i.category === category)
+	return items
+})

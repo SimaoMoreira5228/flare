@@ -1,0 +1,40 @@
+import { listPosts } from "../../db.server.flare"
+
+let posts = $await(listPosts())
+let filter = $signal("")
+
+<style>
+	.post-list { list-style: none; padding: 0; }
+	.post-item { background: #fff; border-radius: 8px; padding: 1.2rem 1.5rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+	.post-item h2 { margin: 0 0 0.3rem; }
+	.post-item h2 a { text-decoration: none; color: #0070f3; }
+	.post-item h2 a:hover { text-decoration: underline; }
+	.post-item .meta { font-size: 0.85rem; color: #888; }
+	.search { width: 100%; padding: 0.6rem; border: 1px solid #ddd; border-radius: 4px; font-size: 1rem; margin-bottom: 1rem; }
+</style>
+
+<h1>Blog Posts</h1>
+
+<input class="search" type="text" placeholder="Search posts..." value={filter()} @input={(e) => filter.set(e.target.value)} />
+
+{posts().match({
+	ok: (allPosts) => {
+		const filtered = filter()
+			? allPosts.filter(p => p.title.toLowerCase().includes(filter().toLowerCase()))
+			: allPosts
+
+		if (filtered.length === 0) {
+			return <p>No posts found.</p>
+		}
+
+		return <ul class="post-list">
+			for (post of filtered) {
+				<li class="post-item">
+					<h2><a href={"/blog/" + post.slug}>{post.title}</a></h2>
+					<div class="meta">By {post.username} on {post.created_at?.split(" ")[0]}</div>
+				</li>
+			}
+		</ul>
+	},
+	error: (err) => <div class="flash error">Failed to load posts: {err.message}</div>,
+})}

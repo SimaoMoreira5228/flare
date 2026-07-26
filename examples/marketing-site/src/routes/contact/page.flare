@@ -1,0 +1,46 @@
+let submitted = $signal(false)
+let name = $signal("")
+let email = $signal("")
+let message = $signal("")
+
+function handleSubmit(e) {
+	e.preventDefault()
+	submitted.set(true)
+}
+
+<style>
+	.form { max-width: 500px; margin: 2rem auto; }
+	.form-group { margin-bottom: 1rem; }
+	.form-group label { display: block; margin-bottom: 0.3rem; font-weight: 500; font-size: 0.9rem; }
+	.form-group input, .form-group textarea { width: 100%; padding: 0.6rem; border: 1px solid #ddd; border-radius: 4px; font-size: 1rem; font-family: inherit; }
+	.form-group textarea { min-height: 120px; }
+	.btn { background: #1a1a2e; color: #fff; padding: 0.7rem 1.5rem; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; }
+	.success { text-align: center; padding: 3rem; }
+	.success h2 { color: #22c55e; }
+</style>
+
+<h1>Contact Us</h1>
+<p>Have a question? We'd love to hear from you.</p>
+
+if (submitted()) {
+	<div class="success">
+		<h2>Thank you!</h2>
+		<p>We'll get back to you within 24 hours.</p>
+	</div>
+} else {
+	<form class="form" @submit={handleSubmit}>
+		<div class="form-group">
+			<label for="name">Name</label>
+			<input id="name" type="text" required value={name()} @input={(e) => name.set(e.target.value)} />
+		</div>
+		<div class="form-group">
+			<label for="email">Email</label>
+			<input id="email" type="email" required value={email()} @input={(e) => email.set(e.target.value)} />
+		</div>
+		<div class="form-group">
+			<label for="message">Message</label>
+			<textarea id="message" required value={message()} @input={(e) => message.set(e.target.value)}></textarea>
+		</div>
+		<button class="btn" type="submit">Send Message</button>
+	</form>
+}

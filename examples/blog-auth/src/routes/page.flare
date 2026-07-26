@@ -1,0 +1,48 @@
+import { login } from "../db.server.flare"
+
+let error = $signal("")
+
+async function handleLogin(e) {
+	e.preventDefault()
+	error.set("")
+	const form = e.target
+	const data = Object.fromEntries(new FormData(form))
+	try {
+		const user = await login(data)
+		localStorage.setItem("flare-blog-user", JSON.stringify(user))
+		window.location.reload()
+	} catch (err) {
+		error.set(err.message)
+	}
+}
+
+<style>
+	.card { background: #fff; border-radius: 8px; padding: 2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); max-width: 400px; margin: 3rem auto; }
+	.form-group { margin-bottom: 1rem; }
+	.form-group label { display: block; margin-bottom: 0.3rem; font-weight: 500; font-size: 0.9rem; }
+	.form-group input { width: 100%; padding: 0.6rem; border: 1px solid #ddd; border-radius: 4px; font-size: 1rem; }
+	button[type="submit"] { width: 100%; padding: 0.7rem; background: #0070f3; color: #fff; border: none; border-radius: 4px; font-size: 1rem; cursor: pointer; }
+	button[type="submit"]:hover { background: #0051a8; }
+	p { text-align: center; margin-top: 1rem; font-size: 0.9rem; }
+	p a { color: #0070f3; }
+</style>
+
+<div class="card">
+	<h1 style="text-align:center;margin-bottom:1.5rem">Welcome to the Blog</h1>
+
+	{error() ? <div class="flash error">{error()}</div> : null}
+
+	<form @submit={handleLogin}>
+		<div class="form-group">
+			<label for="username">Username</label>
+			<input id="username" name="username" type="text" required />
+		</div>
+		<div class="form-group">
+			<label for="password">Password</label>
+			<input id="password" name="password" type="password" required />
+		</div>
+		<button type="submit">Log In</button>
+	</form>
+
+	<p>Don't have an account? <a href="/signup">Sign up</a></p>
+</div>

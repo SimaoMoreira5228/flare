@@ -1,0 +1,26 @@
+import { getPost } from "../../db.server.flare"
+
+let post = $await(getPost({ slug: props.slug }))
+
+<style>
+	.article { background: #fff; border-radius: 8px; padding: 2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+	.article h1 { margin: 0 0 0.5rem; }
+	.article .meta { font-size: 0.85rem; color: #888; margin-bottom: 1.5rem; }
+	.article .body { line-height: 1.7; }
+	.article .body p { margin: 1rem 0; }
+	.back { display: inline-block; margin-bottom: 1rem; color: #0070f3; text-decoration: none; }
+</style>
+
+<a class="back" href="/blog">&larr; Back to Blog</a>
+
+{post().match({
+	ok: (p) => {
+		if (!p) return <p>Post not found.</p>
+		return <div class="article">
+			<h1>{p.title}</h1>
+			<div class="meta">By {p.username} on {p.created_at?.split(" ")[0]}</div>
+			<div class="body">{p.body}</div>
+		</div>
+	},
+	error: (err) => <div class="flash error">Failed to load post: {err.message}</div>,
+})}

@@ -1,0 +1,55 @@
+import { createPost } from "../../db.server.flare"
+
+let error = $signal("")
+let success = $signal("")
+
+async function handleSubmit(e) {
+	e.preventDefault()
+	error.set("")
+	success.set("")
+
+	const raw = localStorage.getItem("flare-blog-user")
+	if (!raw) { error.set("You must be logged in"); return }
+	const user = JSON.parse(raw)
+
+	const form = e.target
+	const data = Object.fromEntries(new FormData(form))
+	const slug = data.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+
+	try {
+		await createPost({ title: data.title, body: data.body, slug, authorId: user.id })
+		success.set("Post created!")
+		form.reset()
+	} catch (err) {
+		error.set(err.message)
+	}
+}
+
+<style>
+	.card { background: #fff; border-radius: 8px; padding: 2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+	.form-group { margin-bottom: 1rem; }
+	.form-group label { display: block; margin-bottom: 0.3rem; font-weight: 500; font-size: 0.9rem; }
+	.form-group input, .form-group textarea { width: 100%; padding: 0.6rem; border: 1px solid #ddd; border-radius: 4px; font-size: 1rem; font-family: inherit; }
+	.form-group textarea { min-height: 200px; resize: vertical; }
+	button[type="submit"] { padding: 0.7rem 1.5rem; background: #0070f3; color: #fff; border: none; border-radius: 4px; font-size: 1rem; cursor: pointer; }
+	button[type="submit"]:hover { background: #0051a8; }
+</style>
+
+<div class="card">
+	<h1>New Post</h1>
+
+	{error() ? <div class="flash error">{error()}</div> : null}
+	{success() ? <div class="flash">{success()}</div> : null}
+
+	<form @submit={handleSubmit}>
+		<div class="form-group">
+			<label for="title">Title</label>
+			<input id="title" name="title" type="text" required />
+		</div>
+		<div class="form-group">
+			<label for="body">Body (Markdown)</label>
+			<textarea id="body" name="body" required></textarea>
+		</div>
+		<button type="submit">Publish</button>
+	</form>
+</div>

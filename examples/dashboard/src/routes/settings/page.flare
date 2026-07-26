@@ -1,0 +1,31 @@
+let theme = $signal("system")
+let notifications = $signal(true)
+
+<style>
+	.card { background: #1e293b; border-radius: 8px; padding: 1.5rem; border: 1px solid #334155; }
+	.setting { display: flex; justify-content: space-between; align-items: center; padding: 0.8rem 0; border-bottom: 1px solid #334155; }
+	.setting:last-child { border-bottom: none; }
+	.setting label { color: #e2e8f0; font-size: 0.9rem; }
+	.setting select { padding: 0.4rem; border-radius: 4px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; }
+	.toggle { width: 40px; height: 22px; background: #334155; border-radius: 11px; cursor: pointer; position: relative; border: none; }
+	.toggle.on { background: #22c55e; }
+	.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: 0.15s; }
+	.toggle.on::after { left: 20px; }
+</style>
+
+<h1 style="margin:0 0 1rem">Settings</h1>
+
+<div class="card">
+	<div class="setting">
+		<label>Theme</label>
+		<select value={theme()} @change={(e) => theme.set(e.target.value)}>
+			<option value="system">System</option>
+			<option value="light">Light</option>
+			<option value="dark">Dark</option>
+		</select>
+	</div>
+	<div class="setting">
+		<label>Notifications</label>
+		<button class={"toggle" + (notifications() ? " on" : "")} @click={() => notifications.set(!notifications())}></button>
+	</div>
+</div>

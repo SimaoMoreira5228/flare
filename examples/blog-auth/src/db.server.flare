@@ -1,0 +1,64 @@
+import Database from "better-sqlite3"
+import crypto from "node:crypto"
+
+const db = new Database("blog.db")
+db.pragma("journal_mode = WAL")
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    author_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+`)
+
+const insertUser = db.prepare("INSERT INTO users (username, password_hash) VALUES (?, ?)")
+const getUserByUsername = db.prepare("SELECT * FROM users WHERE username = ?")
+const getUserById = db.prepare("SELECT * FROM users WHERE id = ?")
+const insertPost = db.prepare("INSERT INTO posts (slug, title, body, author_id) VALUES (?, ?, ?, ?)")
+const getPosts = db.prepare("SELECT p.*, u.username FROM posts p JOIN users u ON u.id = p.author_id ORDER BY p.created_at DESC")
+const getPostBySlug = db.prepare("SELECT p.*, u.username FROM posts p JOIN users u ON u.id = p.author_id WHERE p.slug = ?")
+
+function hashPassword(password) {
+	return crypto.createHash("sha256").update(password).digest("hex")
+}
+
+export const signup = command(async ({ username, password }) => {
+	if (!username || username.length < 3) throw new Error("Username must be at least 3 characters")
+	if (!password || password.length < 6) throw new Error("Password must be at least 6 characters")
+	const existing = getUserByUsername.get(username)
+	if (existing) throw new Error("Username already taken")
+	const info = insertUser.run(username, hashPassword(password))
+	return { id: info.lastInsertRowid, username }
+})
+
+export const login = command(async ({ username, password }) => {
+	if (!username || !password) throw new Error("Username and password required")
+	const user = getUserByUsername.get(username)
+	if (!user || user.password_hash !== hashPassword(password)) throw new Error("Invalid credentials")
+	return { id: user.id, username: user.username }
+})
+
+export const listPosts = query(async () => {
+	return getPosts.all()
+})
+
+export const getPost = query(async ({ slug }) => {
+	return getPostBySlug.get(slug) || null
+})
+
+export const createPost = command(async ({ title, body, slug, authorId }) => {
+	if (!authorId) throw new Error("Not logged in")
+	if (!title || !body || !slug) throw new Error("Title, body, and slug required")
+	insertPost.run(slug, title, body, authorId)
+	return { slug }
+})
