@@ -19,6 +19,14 @@ export default function flarePlugin(opts = {}) {
 		name: "@flare/vite-plugin",
 		enforce: "pre",
 
+		config(c) {
+			c.resolve ??= {};
+			c.resolve.extensions ??= [];
+			for (const ext of [".flare", ".md", ".remote.ts"]) {
+				if (!c.resolve.extensions.includes(ext)) c.resolve.extensions.push(ext);
+			}
+		},
+
 		configResolved(c) {
 			config = c;
 		},
@@ -31,20 +39,36 @@ export default function flarePlugin(opts = {}) {
 			compiler.cleanup();
 		},
 
-		transformIndexHtml(html) {
-			if (html.includes('id="app"') || html.includes("id='app'")) return html;
-			const hasScript = /<script[^>]*src=["']\/src\/main\./.test(html);
+		transformIndexHtml(html, ctx) {
+			const hasApp = html.includes('id="app"') || html.includes("id='app'");
+			const hasScript = /<script[^>]*src=["'].*\/src\/main\./.test(html);
 			if (hasScript) return html;
 
 			const appDiv = '<div id="app"></div>';
-			const entryScript = '<script type="module" src="/src/main.jsx"></script>';
 
 			let result = html;
-			if (!html.includes(appDiv)) {
+			if (!hasApp) {
 				result = result.replace("</body>", `  ${appDiv}\n</body>`);
 			}
-			if (!html.includes(entryScript)) {
-				result = result.replace("</head>", `  ${entryScript}\n</head>`);
+			if (!hasScript) {
+				const routesDir = join(config.root, "src/routes");
+				const manifest = generateManifest(routesDir);
+
+				const requestPath = ctx?.originalUrl || ctx?.path || "/";
+				let route = manifest.find(
+					(r) => r.kind === "page" && r.path === requestPath,
+				);
+				if (!route) {
+					route = manifest.find((r) => r.kind === "page" && r.path === "/");
+				}
+
+				if (route) {
+					const pageRef = "/" + relative(config.root, route.file);
+					result = result.replace(
+						"</head>",
+						`  <script type="module" src="${pageRef}?import&t=${Date.now()}"><\/script>\n</head>`,
+					);
+				}
 			}
 			return result;
 		},
@@ -144,27 +168,17 @@ export default function flarePlugin(opts = {}) {
 				js = `import ${JSON.stringify(virtualId)};\n${js}`;
 			}
 
-			if (result.dts_code) {
+			if (result.dts_code && config?.command === "build") {
 				const relPath = relative(config.root, id);
 				const dtsPath = relPath.replace(
 					/\.(flare|jsx|tsx|md|remote\.ts)$/,
 					".d.ts",
 				);
-				const virtualDtsId = `\0virtual:flare-dts:${result.file_id}.d.ts`;
-				STYLES.set(virtualDtsId, result.dts_code);
-				if (config?.command === "build") {
-					this.emitFile({
-						type: "asset",
-						fileName: dtsPath,
-						source: result.dts_code,
-					});
-				} else {
-					this.emitFile({
-						type: "asset",
-						fileName: dtsPath,
-						source: result.dts_code,
-					});
-				}
+				this.emitFile({
+					type: "asset",
+					fileName: dtsPath,
+					source: result.dts_code,
+				});
 			}
 
 			if (
@@ -172,12 +186,33 @@ export default function flarePlugin(opts = {}) {
 				config?.command === "serve" &&
 				FLARE_EXTENSIONS.includes(ext)
 			) {
-				js = `
+				if (js.includes("__flare_comp")) {
+					js = `
+import { hot as __hot } from "@flare/runtime/hot";
+${js.replace("export default __flare_comp", "const __Component = __flare_comp")}
+export default __hot(__Component, ${JSON.stringify(id)});
+if (import.meta.hot) { import.meta.hot.accept(); }
+`;
+				} else {
+					js = `
 import { hot as __hot } from "@flare/runtime/hot";
 ${js.replace("export default function", "const __Component = function")}
 export default __hot(__Component, ${JSON.stringify(id)});
 if (import.meta.hot) { import.meta.hot.accept(); }
 `;
+				}
+			}
+
+			if (config && !ssr && result.file_id) {
+				const routesDir = join(config.root, "src/routes");
+				const manifest = generateManifest(routesDir);
+				const isPage = manifest.some((r) => r.kind === "page" && r.file === id);
+				if (isPage) {
+					const componentRef = js.includes("__flare_comp")
+						? "__flare_comp"
+						: "__Component";
+					js += `\nimport { mount } from '@flare/runtime';\nconst __root = typeof ${componentRef} !== 'undefined' ? ${componentRef} : void 0;\nif (__root) mount(__root, '#app');\n`;
+				}
 			}
 
 			return {

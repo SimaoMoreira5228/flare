@@ -9,6 +9,7 @@ pub fn emit_component(
 	target: BuildTarget,
 	scoped_hash: Option<&str>,
 	resumable: bool,
+	parent_var: Option<&str>,
 ) {
 	let has_children = !comp.children.is_empty();
 
@@ -20,18 +21,27 @@ pub fn emit_component(
 				ClientDirective::Idle => "idle",
 				ClientDirective::Media(_) => "media",
 			};
+			let prefix = if let Some(pv) = parent_var {
+				format!("{}.appendChild(", pv)
+			} else {
+				String::new()
+			};
+			let suffix = if parent_var.is_some() { "));" } else { ")," };
 			if has_children {
-				buf.line(format!("hydrate({}, {{ client: {:?}, props: {{", comp.name, dir_str));
+				buf.line(format!(
+					"{}hydrate({}, {{ client: {:?}, id: {:?}, props: {{",
+					prefix, comp.name, dir_str, comp.name
+				));
 				buf.indent();
 				emit_component_props(comp, buf);
 				emit_children_prop(comp, buf, target, scoped_hash, resumable);
 				buf.dedent();
-				buf.line("}}),");
+				buf.line(format!("}}}}{}", suffix));
 			} else {
 				let props_str = comp.props.iter().map(format_prop_value).collect::<Vec<_>>().join(", ");
 				buf.line(format!(
-					"hydrate({}, {{ client: {:?}, props: {{ {} }} }}),",
-					comp.name, dir_str, props_str
+					"{}hydrate({}, {{ client: {:?}, id: {:?}, props: {{ {} }} }}{}",
+					prefix, comp.name, dir_str, comp.name, props_str, suffix
 				));
 			}
 			return;

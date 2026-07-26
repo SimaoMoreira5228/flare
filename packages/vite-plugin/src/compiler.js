@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const LARGE_FILE_THRESHOLD = 51200;
@@ -19,8 +20,8 @@ export function findCompiler(optPath) {
 	if (env) return env;
 	const root = resolve(__dirname, "../../..");
 	const candidates = [
-		`${root}/target/release/flare-dev`,
 		`${root}/target/debug/flare-dev`,
+		`${root}/target/release/flare-dev`,
 	];
 	for (const path of candidates) {
 		if (existsSync(path)) return path;
@@ -35,11 +36,27 @@ export function createCompilerClient(opts = {}) {
 	let tempDir = null;
 	let restartTimer = null;
 
+	function cleanupOldDirs() {
+		try {
+			const tmp = tmpdir();
+			for (const entry of readdirSync(tmp)) {
+				if (entry.startsWith("flare-ipc-")) {
+					const full = join(tmp, entry);
+					try {
+						for (const f of readdirSync(full)) unlinkSync(join(full, f));
+						rmdirSync(full);
+					} catch {}
+				}
+			}
+		} catch {}
+	}
+
 	if (opts.tempDir) {
 		tempDir = opts.tempDir;
 	} else {
 		try {
 			tempDir = mkdtempSync("flare-ipc-");
+			cleanupOldDirs();
 		} catch {
 			tempDir = null;
 		}
@@ -54,7 +71,12 @@ export function createCompilerClient(opts = {}) {
 
 	function spawn() {
 		if (compilerProcess) return compilerProcess;
-		if (!opts.compilerPath) return null;
+		if (!opts.compilerPath) {
+			console.warn(
+				"[flare] Compiler binary not found. Run `cargo build -p flare-dev` first.",
+			);
+			return null;
+		}
 
 		clearTimeout(restartTimer);
 
@@ -66,7 +88,6 @@ export function createCompilerClient(opts = {}) {
 			compilerProcess = null;
 			rejectAllPending(new Error("Compiler process crashed"));
 			if (opts.onRestart?.()) {
-				console.warn("[flare] Compiler crashed — restarting...");
 				restartTimer = setTimeout(() => spawn(), 500);
 			}
 		});

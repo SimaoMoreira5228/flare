@@ -20,6 +20,7 @@ lightningcss = { version = "1.0.0-alpha.72", features = [
   "sourcemap",
 ] }
 parcel_sourcemap = "2.1"
+parcel_selectors = "0.28"
 base64-simd = "0.8"
 smallvec = "1"
 

@@ -34,6 +34,7 @@ pub fn parse_declarations(parser: &mut FlParser) -> Result<()> {
 			|| parser.starts_with("var ")
 			|| parser.starts_with("var\t")
 		{
+			let stmt_start = parser.pos;
 			while parser.peek().map(|c| !c.is_whitespace()).unwrap_or(false) {
 				parser.advance();
 			}
@@ -98,7 +99,10 @@ pub fn parse_declarations(parser: &mut FlParser) -> Result<()> {
 						let id = parser.lowerer.next_id();
 						parser.lowerer.awaits.push(AwaitDecl { id, name, body });
 					}
-					_ => {}
+					_ => {
+						let stmt: String = parser.chars[stmt_start..parser.pos].iter().collect();
+						parser.lowerer.raw_js.push(stmt.trim().to_string());
+					}
 				}
 			}
 

@@ -450,6 +450,7 @@ dependencies = [
  "insta",
  "lightningcss",
  "miette",
+ "parcel_selectors",
  "parcel_sourcemap",
  "pulldown-cmark",
  "rayon",

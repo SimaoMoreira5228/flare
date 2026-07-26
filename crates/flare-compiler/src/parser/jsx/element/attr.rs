@@ -17,7 +17,7 @@ impl Parser<'_> {
 			if self.peek() == Some('=') {
 				self.advance();
 				self.skip_ws();
-				*key = Some(self.read_attr_value_internal());
+				*key = Some(self.read_attr_value_internal().0);
 			}
 			return;
 		}
@@ -50,7 +50,7 @@ impl Parser<'_> {
 			if self.peek() == Some('=') {
 				self.advance();
 				self.skip_ws();
-				let val = self.read_attr_value_internal();
+				let (val, _) = self.read_attr_value_internal();
 				let av = AttrValue::Static(val);
 				if is_component {
 					props.push(PropAssignment {
@@ -70,8 +70,10 @@ impl Parser<'_> {
 		if self.peek() == Some('=') {
 			self.advance();
 			self.skip_ws();
-			let raw = self.read_attr_value_internal();
-			let attr_value = if attr_name.starts_with("on")
+			let (raw, is_brace) = self.read_attr_value_internal();
+			let attr_value = if !is_brace {
+				AttrValue::Static(raw)
+			} else if attr_name.starts_with("on")
 				&& attr_name.len() > 2
 				&& attr_name.chars().nth(2).is_some_and(|c| c.is_ascii_uppercase())
 			{
@@ -111,13 +113,13 @@ impl Parser<'_> {
 		}
 	}
 
-	fn read_attr_value_internal(&mut self) -> String {
+	fn read_attr_value_internal(&mut self) -> (String, bool) {
 		if self.peek() == Some('{') {
-			self.read_brace_expr()
+			(self.read_brace_expr(), true)
 		} else if self.peek() == Some('"') || self.peek() == Some('\'') {
-			self.read_attr_value_string()
+			(self.read_attr_value_string(), false)
 		} else {
-			self.read_ident()
+			(self.read_ident(), false)
 		}
 	}
 }

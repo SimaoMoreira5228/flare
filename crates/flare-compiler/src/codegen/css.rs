@@ -4,9 +4,10 @@ use lightningcss::printer::PrinterOptions;
 use lightningcss::selector::{Combinator, Component, PseudoClass, Selector, SelectorList};
 use lightningcss::stylesheet::{ParserFlags, ParserOptions, StyleSheet};
 use lightningcss::values::ident::Ident;
-use lightningcss::values::string::CowArcStr;
+use lightningcss::values::string::{CSSString, CowArcStr};
 use lightningcss::visitor::{Visit, VisitTypes, Visitor};
 use lightningcss::{css_modules, visit_types};
+use parcel_selectors::attr::{AttrSelectorOperator, ParsedCaseSensitivity};
 use parcel_sourcemap::SourceMap;
 use smallvec::smallvec;
 
@@ -111,10 +112,14 @@ impl<'i> Visitor<'i> for ScopeVisitor<'_> {
 
 impl ScopeVisitor<'_> {
 	fn scope_component<'i>(&self) -> Component<'i> {
-		let attr_name: CowArcStr<'i> = format!("data-flare-scope-{}", self.hash).into();
-		Component::AttributeInNoNamespaceExists {
-			local_name: Ident(attr_name.clone()),
-			local_name_lower: Ident(attr_name),
+		let name: CowArcStr<'i> = "data-flare-scope".into();
+		let val: CowArcStr<'i> = self.hash.to_string().into();
+		Component::AttributeInNoNamespace {
+			local_name: Ident(name),
+			operator: AttrSelectorOperator::Equal,
+			value: CSSString(val),
+			case_sensitivity: ParsedCaseSensitivity::CaseSensitive,
+			never_matches: false,
 		}
 	}
 
@@ -307,7 +312,7 @@ mod tests {
 	#[test]
 	fn append_scope_to_class() {
 		let (css, sm) = scope_css(".foo { color: red; }", "abc");
-		assert!(css.contains("data-flare-scope-abc"));
+		assert!(css.contains(r#"data-flare-scope="abc""#), "css: {}", css);
 		assert!(css.contains(".foo"));
 		assert!(sm.is_some(), "sourcemap should be present");
 	}
@@ -315,22 +320,22 @@ mod tests {
 	#[test]
 	fn append_scope_to_element() {
 		let (css, _) = scope_css("button { x: 1; }", "h1");
-		assert!(css.contains("data-flare-scope-h1"));
+		assert!(css.contains(r#"data-flare-scope="h1""#), "css: {}", css);
 		assert!(css.contains("button"));
 	}
 
 	#[test]
 	fn handle_pseudo_classes_with_parens() {
 		let (css, _) = scope_css(":is(.a, .b):hover { x: 1; }", "x");
-		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(r#"data-flare-scope="x""#), "css: {}", css);
 		assert!(css.contains(":is"));
 	}
 
 	#[test]
 	fn handle_pseudo_element_before() {
 		let (css, _) = scope_css(".foo::before { content: \",\"; }", "x");
-		assert!(css.contains("data-flare-scope-x"), "should contain scope attr");
-		let scope_pos = css.find("data-flare-scope-x").unwrap();
+		assert!(css.contains(r#"data-flare-scope="x""#), "should contain scope attr: {}", css);
+		let scope_pos = css.find(r#"data-flare-scope="x""#).unwrap();
 		let before_pos = css.find(":before").unwrap();
 		assert!(scope_pos < before_pos, "scope before :before, got: {:?}", css);
 	}
@@ -338,7 +343,7 @@ mod tests {
 	#[test]
 	fn handle_has_pseudo_class() {
 		let (css, _) = scope_css("div:has(> .active) { }", "x");
-		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(r#"data-flare-scope="x""#), "css: {}", css);
 		assert!(css.contains(":has"));
 	}
 
@@ -346,64 +351,64 @@ mod tests {
 	fn at_rule_media_is_not_scoped() {
 		let (css, _) = scope_css("@media (min-width: 768px) { .foo { color: red; } }", "x");
 		assert!(css.contains(".foo"));
-		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(r#"data-flare-scope="x""#), "css: {}", css);
 	}
 
 	#[test]
 	fn at_rule_keyframes_is_not_scoped() {
 		let (css, _) = scope_css("@keyframes slide { from { left: 0%; } to { left: 100%; } }", "x");
-		assert!(!css.contains("data-flare-scope-x"));
+		assert!(!css.contains(r#"data-flare-scope="x""#));
 	}
 
 	#[test]
 	fn multiple_rulesets() {
 		let (css, _) = scope_css(".a { color: red; } .b { color: blue; }", "x");
-		assert_eq!(css.matches("data-flare-scope-x").count(), 2);
+		assert_eq!(css.matches(r#"data-flare-scope="x""#).count(), 2, "css: {}", css);
 	}
 
 	#[test]
 	fn body_is_not_scoped() {
 		let (css, _) = scope_css("body { margin: 0; }", "x");
-		assert!(!css.contains("data-flare-scope-x"));
+		assert!(!css.contains(r#"data-flare-scope="x""#));
 	}
 
 	#[test]
 	fn html_is_not_scoped() {
 		let (css, _) = scope_css("html { height: 100%; }", "x");
-		assert!(!css.contains("data-flare-scope-x"));
+		assert!(!css.contains(r#"data-flare-scope="x""#));
 	}
 
 	#[test]
 	fn root_is_not_scoped() {
 		let (css, _) = scope_css(":root { --color: red; }", "x");
-		assert!(!css.contains("data-flare-scope-x"));
+		assert!(!css.contains(r#"data-flare-scope="x""#));
 	}
 
 	#[test]
 	fn at_layer_passthrough() {
 		let (css, _) = scope_css("@layer base { .foo { color: red; } }", "x");
 		assert!(css.contains("@layer"));
-		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(r#"data-flare-scope="x""#), "css: {}", css);
 	}
 
 	#[test]
 	fn at_container_passthrough() {
 		let (css, _) = scope_css("@container (min-width: 700px) { .foo { color: red; } }", "x");
 		assert!(css.contains("@container"));
-		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(r#"data-flare-scope="x""#), "css: {}", css);
 	}
 
 	#[test]
 	fn at_supports_passthrough() {
 		let (css, _) = scope_css("@supports (display: grid) { .foo { display: grid; } }", "x");
 		assert!(css.contains("@supports"));
-		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(r#"data-flare-scope="x""#), "css: {}", css);
 	}
 
 	#[test]
 	fn global_unscopes_partial_selector() {
 		let (css, _) = scope_css(":global(.foo) .bar { color: red; }", "x");
-		assert!(css.contains("data-flare-scope-x"));
+		assert!(css.contains(r#"data-flare-scope="x""#), "css: {}", css);
 		assert!(css.contains(".bar"));
 	}
 
@@ -411,7 +416,7 @@ mod tests {
 	fn global_at_start_unscopes_entire_compound() {
 		let (css, _) = scope_css(":global(.foo) { color: red; }", "x");
 		assert!(
-			!css.contains("data-flare-scope-x"),
+			!css.contains(r#"data-flare-scope="x""#),
 			"pure global should not be scoped: {}",
 			css
 		);
@@ -420,7 +425,7 @@ mod tests {
 	#[test]
 	fn global_nested_mixed() {
 		let (css, _) = scope_css(".wrapper :global(.theme) .inner { color: red; }", "x");
-		assert!(css.contains("data-flare-scope-x"), "should have scope: {}", css);
+		assert!(css.contains(r#"data-flare-scope="x""#), "should have scope: {}", css);
 		assert!(css.contains(".wrapper"), "should have .wrapper: {}", css);
 		assert!(css.contains(".inner"), "should have .inner: {}", css);
 	}

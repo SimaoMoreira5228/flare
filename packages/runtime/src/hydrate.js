@@ -53,91 +53,133 @@ function scheduleHydration(client, render, name) {
 	}
 }
 
+function createElementFromVNode(vnode) {
+	if (!vnode || typeof vnode !== "object" || !vnode.tag) return null;
+	const el = document.createElement(vnode.tag);
+	if (vnode.attrs) {
+		for (const [key, val] of Object.entries(vnode.attrs)) {
+			if (val != null) el.setAttribute(key, String(val));
+		}
+	}
+	if (vnode.children) {
+		for (const child of vnode.children) {
+			const childEl = createElementFromVNode(child);
+			if (childEl) el.appendChild(childEl);
+		}
+	}
+	return el;
+}
+
 function createHydrator(Component, opts) {
 	const name = opts.id || Component.name || `island_${islandId++}`;
 	const { client, props } = opts;
 	let dispose = null;
 
 	const render = () => {
-		const rootNode = document.querySelector(`[data-flare-island="${name}"]`);
-		if (!rootNode) return;
+		try {
+			const entry = islandRegistry.get(name);
+			const container = entry?.container;
+			let rootNode = document.querySelector(`[data-flare-island="${name}"]`);
+			if (!rootNode && container && container.parentNode) {
+				rootNode = container;
+			}
 
-		const walker = document.createTreeWalker(
-			rootNode,
-			NodeFilter.SHOW_COMMENT,
-			null,
-			false,
-		);
+			if (!rootNode) return;
 
-		createRoot((_cleanup) => {
-			dispose = _cleanup;
-			let claimedIndex = 0;
-			const allChildren = Array.from(rootNode.childNodes);
+			const hasSsrContent = rootNode.childNodes.length > 0;
 
-			setHydrationContext({
-				claim() {
-					if (claimedIndex >= allChildren.length) return null;
-					const node = allChildren[claimedIndex];
-					if (
-						node.nodeValue === "f:c" ||
-						node.nodeValue === "/f:c" ||
-						node.nodeValue?.startsWith("hmr-")
-					) {
-						claimedIndex++;
-						return this.claim();
+			if (!hasSsrContent) {
+				const result = Component(props || {});
+				if (result && Array.isArray(result)) {
+					for (const vnode of result) {
+						const el = createElementFromVNode(vnode);
+						if (el) rootNode.appendChild(el);
 					}
-					claimedIndex++;
-					return node;
-				},
-				register(parent, accessor, _anchor) {
-					while (true) {
-						const marker = walker.nextNode();
-						if (!marker) break;
-						if (marker.nodeValue === "f:r") {
-							const startMarker = marker;
-							let endMarker;
-							const nodes = [];
-							let curr = startMarker.nextSibling;
-							while (curr && curr.nodeValue !== "/f:r") {
-								nodes.push(curr);
-								curr = curr.nextSibling;
-							}
-							endMarker = curr;
+				}
+				rootNode.setAttribute("data-flare-hydrated", "");
+				return;
+			}
 
-							if (typeof accessor === "function") {
-								setHydrationContext(null);
-								insert(parent, accessor, endMarker, nodes);
-								setHydrationContext(this);
-							}
-							return;
+			createRoot((_cleanup) => {
+				dispose = _cleanup;
+
+				const walker = document.createTreeWalker(
+					rootNode,
+					NodeFilter.SHOW_COMMENT,
+					null,
+					false,
+				);
+
+				let claimedIndex = 0;
+				const allChildren = Array.from(rootNode.childNodes);
+
+				setHydrationContext({
+					claim() {
+						if (claimedIndex >= allChildren.length) return null;
+						const node = allChildren[claimedIndex];
+						if (
+							node.nodeValue === "f:c" ||
+							node.nodeValue === "/f:c" ||
+							node.nodeValue?.startsWith("hmr-")
+						) {
+							claimedIndex++;
+							return this.claim();
 						}
+						claimedIndex++;
+						return node;
+					},
+					register(parent, accessor, _anchor) {
+						while (true) {
+							const marker = walker.nextNode();
+							if (!marker) break;
+							if (marker.nodeValue === "f:r") {
+								const startMarker = marker;
+								let endMarker;
+								const nodes = [];
+								let curr = startMarker.nextSibling;
+								while (curr && curr.nodeValue !== "/f:r") {
+									nodes.push(curr);
+									curr = curr.nextSibling;
+								}
+								endMarker = curr;
+
+								if (typeof accessor === "function") {
+									setHydrationContext(null);
+									insert(parent, accessor, endMarker, nodes);
+									setHydrationContext(this);
+								}
+								return;
+							}
+						}
+					},
+				});
+
+				const resumable = isResumable();
+				try {
+					if (
+						resumable &&
+						typeof Component.__flare_createInstance === "function"
+					) {
+						const state = getResumableState();
+						resumeComponent(rootNode, Component, state);
+					} else {
+						if (resumable) {
+							setResumableValues(getResumableState());
+						}
+						Component(props || {});
 					}
-				},
+				} catch (e) {
+					console.error("[flare] Island hydration error:", e);
+					rootNode.innerHTML = `<div data-flare-error>Island failed to hydrate: ${e.message}`;
+				}
+				clearResumableValues();
+				setHydrationContext(null);
 			});
 
-			const resumable = isResumable();
-			try {
-				if (
-					resumable &&
-					typeof Component.__flare_createInstance === "function"
-				) {
-					const state = getResumableState();
-					resumeComponent(rootNode, Component, state);
-				} else {
-					if (resumable) {
-						setResumableValues(getResumableState());
-					}
-					Component(props || {});
-				}
-			} catch (e) {
-				console.error("[flare] Island hydration error:", e);
-				rootNode.innerHTML = `<div data-flare-error>Island failed to hydrate: ${e.message}`;
-			}
-			clearResumableValues();
-			setHydrationContext(null);
-		});
-
-		rootNode.setAttribute("data-flare-hydrated", "");
+			rootNode.setAttribute("data-flare-hydrated", "");
+		} catch (e) {
+			console.error("[flare] Island render error:", e);
+		}
 	};
 
 	const cleanup = () => {
@@ -152,12 +194,11 @@ function createHydrator(Component, opts) {
 
 export function hydrate(Component, opts = {}) {
 	const { name, client, render, cleanup } = createHydrator(Component, opts);
-	islandRegistry.set(name, { client, render, cleanup });
+	const container = document.createElement("div");
+	container.setAttribute("data-flare-island", name);
+	islandRegistry.set(name, { client, render, cleanup, container });
 	scheduleHydration(client, render, name);
-	return () => {
-		cleanup();
-		islandRegistry.delete(name);
-	};
+	return container;
 }
 
 export function rehydrateIslands() {

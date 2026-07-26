@@ -10,9 +10,14 @@ export function registerFramework(name, mountFn, unmountFn) {
 	_mounters.set(name, { mount: mountFn, unmount: unmountFn });
 }
 
+function lazyImport(pkg) {
+	return import(pkg);
+}
+
 registerFramework("react", async (el, Component, props) => {
 	const { createElement } = await import("react");
-	const { createRoot } = await import("react-dom/client");
+	const mod = "react-dom/client";
+	const { createRoot } = await lazyImport(mod);
 	const root = createRoot(el);
 	root.render(createElement(Component, props));
 	return () => {

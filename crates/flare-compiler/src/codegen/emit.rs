@@ -184,9 +184,8 @@ pub fn emit_nodes(
 									if resumable {
 										let hid = format!("h_{}_{}", event, el.id);
 										buf.line(format!("registerHandler({:?}, {});", hid, handler));
-									} else {
-										buf.line(format!("_el.addEventListener({:?}, {});", event, handler));
 									}
+									buf.line(format!("_el.addEventListener({:?}, {});", event, handler));
 								}
 								_ => {}
 							}
@@ -230,7 +229,7 @@ pub fn emit_nodes(
 					}
 				}
 			}
-			IRNode::Component(comp) => emit_component(comp, buf, target, scoped_hash, resumable),
+			IRNode::Component(comp) => emit_component(comp, buf, target, scoped_hash, resumable, parent_var),
 			IRNode::Fragment(frag) => emit_nodes(&frag.children, buf, target, scoped_hash, parent_var, resumable),
 			IRNode::BlockIf(b) => blocks::emit_block_if(b, buf, target, scoped_hash, parent_var, resumable),
 			IRNode::BlockEach(e) => blocks::emit_block_each(e, buf, target, scoped_hash, parent_var, resumable),

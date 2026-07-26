@@ -26,4 +26,7 @@ export {
 	isResumable,
 	getResumableState,
 	resumeComponent,
+	registerHandler,
+	resolveHandler,
+	clearHandlers,
 } from "./resumable.js";
